@@ -22,6 +22,9 @@ This tool assists you to easily connet to your EC2 instances with Remote Desktop
 * `ssm:StartSession`
 * `ssm:TerminateSession`
 * `ec2-instance-connect:OpenTunnel`
+* `ssm:GetParameter`
+    * Required only when reading the private key from SSM Parameter Store (`-p ssm:...`)
+    * `kms:Decrypt` is also needed when the parameter is a SecureString encrypted with a customer managed key
 
 Sample IAM policies are [here](./samples/cloudformation/README.md).
 
@@ -104,6 +107,16 @@ PS C:\> ec2rdp eice -i i-01234567890abcdef -p C:\project\example.pem
 
 # Connect to EC2 via spcecified endpoint
 PS C:\> ec2rdp eice -e eice-xxxxxxxxxx -i i-01234567890abcdef -p C:\project\example.pem
+```
+
+### Reading the private key from SSM Parameter Store
+
+If the `--pemfile`(`-p`) value starts with `ssm:`, ec2rdp reads the private key from SSM Parameter Store instead of a local file.  
+The text after `ssm:` is used as the parameter name. (SecureString parameters are decrypted.)  
+For example, the private key of an EC2 key pair created with AWS CloudFormation (`AWS::EC2::KeyPair`) is stored as `/ec2/keypair/key-xxxxxxxxxxxxxxxxx`.
+
+```powershell
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -p ssm:/ec2/keypair/key-0123456789abcdef0
 ```
 
 ### Customization

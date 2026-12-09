@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -39,10 +40,27 @@ func init() {
 	// do nothing
 }
 
+// ssmParameterPrefix is the prefix of the --pemfile value which indicates an SSM parameter name.
+const ssmParameterPrefix = "ssm:"
+
+// parseSSMParameterName returns the SSM parameter name and whether the value has the "ssm:" prefix.
+func parseSSMParameterName(value string) (string, bool) {
+	if name, ok := strings.CutPrefix(value, ssmParameterPrefix); ok {
+		return name, true
+	}
+	return "", false
+}
+
 // Common validations
 func validatePemFile(filePath string) error {
 	if filePath == "" {
 		return errors.New(".pem file path is empty")
+	}
+	if name, ok := parseSSMParameterName(filePath); ok {
+		if name == "" {
+			return errors.New("SSM parameter name is empty")
+		}
+		return nil
 	}
 	_, err := os.Stat(filePath)
 	if err != nil {

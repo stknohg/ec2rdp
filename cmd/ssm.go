@@ -47,7 +47,7 @@ var ssmCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(ssmCmd)
 	ssmCmd.Flags().StringVarP(&cpInstanceId, "instance", "i", "", "EC2 Instance ID")
-	ssmCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", ".pem file path")
+	ssmCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	ssmCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	ssmCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
 	ssmCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP passowrd")
@@ -88,7 +88,7 @@ func invokeSSMCommand(_ *cobra.Command, _ []string) error {
 	}
 
 	// get administrator password
-	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ctx, cpInstanceId, cpPemFile, cpUserPassword)
+	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, cpUserPassword)
 	if err != nil {
 		return err
 	}

@@ -53,3 +53,9 @@ Resources:
               - "ssm:ResumeSession"
             Resource:
               - Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:session/${!aws:username}-*"
+          - Sid: "SSMGetKeyPairParameter"
+            Effect: "Allow"
+            Action:
+              - "ssm:GetParameter"
+            Resource:
+              - Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ec2/keypair/*"

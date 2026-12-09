@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -139,7 +138,7 @@ func FetchEICEndpointByVpc(api EC2API, ctx context.Context, vpcId string) (*EICE
 	return fetchEICEndpoint(api, ctx, input)
 }
 
-func GetAdministratorPassword(api EC2API, ctx context.Context, instanceId string, pemFilePath string) (string, error) {
+func GetAdministratorPassword(api EC2API, ctx context.Context, instanceId string, pemKey []byte) (string, error) {
 	input := &ec2.GetPasswordDataInput{InstanceId: &instanceId}
 	result, err := api.GetPasswordData(ctx, input)
 	if err != nil {
@@ -147,14 +146,14 @@ func GetAdministratorPassword(api EC2API, ctx context.Context, instanceId string
 	}
 
 	// decrypt password
-	passowrd, err := decodePassword(*result.PasswordData, pemFilePath)
+	passowrd, err := decodePassword(*result.PasswordData, pemKey)
 	if err != nil {
 		return "", err
 	}
 	return passowrd, nil
 }
 
-func decodePassword(passwordData string, pemFilePath string) (string, error) {
+func decodePassword(passwordData string, pemKey []byte) (string, error) {
 	if passwordData == "" {
 		return "", nil
 	}
@@ -168,25 +167,24 @@ func decodePassword(passwordData string, pemFilePath string) (string, error) {
 	}
 
 	// get private key
-	pemKey, err := getPemKey(pemFilePath)
+	privateKey, err := getPemKey(pemKey)
 	if err != nil {
 		return "", err
 	}
 
 	// decrypt password
-	binPassword, err := rsa.DecryptPKCS1v15(nil, pemKey, encPassword)
+	binPassword, err := rsa.DecryptPKCS1v15(nil, privateKey, encPassword)
 	if err != nil {
 		return "", err
 	}
 	return string(binPassword), nil
 }
 
-func getPemKey(pemFilePath string) (*rsa.PrivateKey, error) {
-	rawBytes, err := os.ReadFile(pemFilePath)
-	if err != nil {
-		return &rsa.PrivateKey{}, err
+func getPemKey(pemKey []byte) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode(pemKey)
+	if block == nil {
+		return &rsa.PrivateKey{}, errors.New("failed to decode private key: no valid PEM data found")
 	}
-	block, _ := pem.Decode(rawBytes)
 
 	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
