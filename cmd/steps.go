@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"github.com/stknohg/ec2rdp/internal/connector"
+	"github.com/stknohg/ec2rdp/internal/credential"
 	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
@@ -48,25 +50,46 @@ func stepInstanceExists(ec2api ec2.EC2API, ctx context.Context) error {
 	return nil
 }
 
-// stepPassword gets the RDP password (--password prompt or decrypting the password data).
-func stepPassword(ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context) (string, error) {
+// stepCredential gets the RDP username and password.
+// --credential : from the vault, --password : prompt, --pemfile : decrypting the password data.
+// The password is never displayed.
+func stepCredential(cmd *cobra.Command, ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context) (string, string, error) {
+	userChanged := cmd.Flags().Changed("user")
+	if cpCredential != "" {
+		s := ui.Progress("Retrieving credential…", "Credential retrieved")
+		provider, err := credential.New(cpCredential, credential.Deps{SSM: func() ssm.SSMAPI { return ssmapi }})
+		if err != nil {
+			return "", "", s.Fail(err)
+		}
+		cred, err := provider.Get(ctx)
+		if err != nil {
+			return "", "", s.Fail(err)
+		}
+		userName := resolveUserName(userChanged, cpUserName, cred.UserName)
+		if userChanged && cred.UserName != "" && cred.UserName != cpUserName {
+			ui.Verbose("--user %v overrides the username in the vault (%v)", cpUserName, cred.UserName)
+		}
+		s.Done(fmt.Sprintf("%v (user: %v)", cpCredential, userName))
+		return userName, cred.Password, nil
+	}
+	userName := resolveUserName(userChanged, cpUserName, "")
 	if cpUserPassword {
 		// no spinner while the prompt is shown
 		password, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, true)
 		if err != nil {
-			return "", ui.StepFail("Password entered", err)
+			return "", "", ui.StepFail("Password entered", err)
 		}
 		ui.StepDone("Password entered", "")
-		return password, nil
+		return userName, password, nil
 	}
 	s := ui.Progress("Retrieving Administrator password…", "Administrator password retrieved")
 	ui.Verbose("private key source: %v", cpPemFile)
 	password, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, false)
 	if err != nil {
-		return "", s.Fail(err)
+		return "", "", s.Fail(err)
 	}
 	s.Done("")
-	return password, nil
+	return userName, password, nil
 }
 
 // waitForPort waits until the TCP port is open (up to about 5 seconds).

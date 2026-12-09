@@ -123,8 +123,9 @@ func TerminateSSMSession(api SSMAPI, ctx context.Context, sessionId string) erro
 	return nil
 }
 
-// GetParameterValue returns the value of the specified parameter. SecureString parameters are decrypted.
-func GetParameterValue(api SSMAPI, ctx context.Context, name string) (string, error) {
+// GetSecureStringValue returns the decrypted value of the specified parameter.
+// It fails without returning the value when the parameter is not a SecureString.
+func GetSecureStringValue(api SSMAPI, ctx context.Context, name string) (string, error) {
 	input := &ssm.GetParameterInput{
 		Name:           &name,
 		WithDecryption: aws.Bool(true),
@@ -135,6 +136,9 @@ func GetParameterValue(api SSMAPI, ctx context.Context, name string) (string, er
 	}
 	if result == nil || result.Parameter == nil || result.Parameter.Value == nil {
 		return "", fmt.Errorf("parameter %v has no value", name)
+	}
+	if result.Parameter.Type != types.ParameterTypeSecureString {
+		return "", fmt.Errorf("parameter %v must be a SecureString (current type: %v)", name, result.Parameter.Type)
 	}
 	return *result.Parameter.Value, nil
 }

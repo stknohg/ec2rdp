@@ -17,6 +17,7 @@ These sample IAM policies grant the following privileges to the user.
 * `ssm:GetParameter`
     * Only for parameters under `/ec2/keypair/` (the path where AWS CloudFormation stores the private keys of EC2 key pairs). Change the resource if you store your private keys in another path.
     * If the parameter is a SecureString encrypted with a customer managed key, `kms:Decrypt` on that key is also required.
+    * To use `--credential ssm:<parameter-name>`, add the path of your credential parameter (e.g. `parameter/ec2rdp/*`) to the `Resource` of this statement. The sample templates do not grant it by default.
 
 As an example, [iam-policy-all-regions.yaml](./iam-policy-all-regions.yaml) will generate the following policy.
 

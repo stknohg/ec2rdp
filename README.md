@@ -112,12 +112,58 @@ PS C:\> ec2rdp eice -e eice-xxxxxxxxxx -i i-01234567890abcdef -p C:\project\exam
 ### Reading the private key from SSM Parameter Store
 
 If the `--pemfile`(`-p`) value starts with `ssm:`, ec2rdp reads the private key from SSM Parameter Store instead of a local file.  
-The text after `ssm:` is used as the parameter name. (SecureString parameters are decrypted.)  
-For example, the private key of an EC2 key pair created with AWS CloudFormation (`AWS::EC2::KeyPair`) is stored as `/ec2/keypair/key-xxxxxxxxxxxxxxxxx`.
+The text after `ssm:` is used as the parameter name. The parameter must be a SecureString (it is decrypted when read), otherwise ec2rdp fails before using the value.  
+For example, the private key of an EC2 key pair created with AWS CloudFormation (`AWS::EC2::KeyPair`) is stored as `/ec2/keypair/key-xxxxxxxxxxxxxxxxx`, and these parameters are SecureString.
 
 ```powershell
 PS C:\> ec2rdp ssm -i i-01234567890abcdef -p ssm:/ec2/keypair/key-0123456789abcdef0
 ```
+
+### Getting the username and password from a vault
+
+The `--credential`(`-c`) flag gets **both** the username and the password from a vault instead of decrypting the EC2 password data. The value is `<scheme>:<reference>`.  
+`--pemfile`, `--password` and `--credential` are mutually exclusive, and exactly one of them is required.
+
+| Scheme | Reference | Description |
+| --- | --- | --- |
+| `ssm:` | SSM parameter name | SSM Parameter Store parameter (must be a SecureString) |
+| `wincred:` | target name | Windows Credential Manager generic credential (Windows only) |
+
+```powershell
+# SSM Parameter Store
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -c ssm:/ec2rdp/admin
+
+# Windows Credential Manager (generic credential)
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -c wincred:my-ec2-admin
+```
+
+**SSM Parameter Store**
+
+The parameter type must be SecureString (String and StringList are rejected). The parameter value must be JSON like the following. `username` is optional. `password` is required. Other fields are ignored.
+
+```json
+{"username": "Administrator", "password": "your-password"}
+```
+
+```powershell
+# Save the JSON above to credential.json, then (avoid putting the password on the command line)
+PS C:\> aws ssm put-parameter --name /ec2rdp/admin --type SecureString --value file://credential.json
+```
+
+The IAM principal needs `ssm:GetParameter` on the parameter, and `kms:Decrypt` on the key if the parameter is encrypted with a customer managed key.
+
+**Windows Credential Manager**
+
+The username and the password are read from a generic credential (you can create it with `cmdkey /generic:<target> /user:<user> /pass:<password>` or the Credential Manager control panel).  
+Targets starting with `TERMSRV/` cannot be used because ec2rdp itself overwrites and deletes `TERMSRV/<host>` credentials while connecting.
+
+**Username precedence**
+
+1. `--user` when it is specified explicitly
+2. The username in the vault
+3. `Administrator`
+
+The password is never displayed, even with `--verbose`.
 
 ### Customization
 
@@ -133,7 +179,7 @@ You can use `--verbose`(`-v`) flag to show detailed information (resolved local 
 PS C:\> ec2rdp ssm -i i-01234567890abcdef -p C:\project\example.pem --verbose
 ```
 
-You can override RDP connection settings by `--port`, `--user`, `--password` parameters.
+You can override RDP connection settings by `--port`, `--user`, `--password` (or `--credential`) parameters.
 
 ```powershell
 PS C:\> ec2rdp ssm -i i-01234567890abcdef --port 3390 --user MyAdmin --password

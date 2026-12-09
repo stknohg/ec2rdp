@@ -3,9 +3,10 @@ package cmd
 import (
 	"errors"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/stknohg/ec2rdp/internal/credential"
+	"github.com/stknohg/ec2rdp/internal/source"
 	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
@@ -16,6 +17,7 @@ var (
 	cpPort         int
 	cpUserName     string
 	cpUserPassword bool
+	cpCredential   string
 	cpProfileName  string
 	cpRegionName   string
 	cpVerbose      bool
@@ -55,10 +57,53 @@ const ssmParameterPrefix = "ssm:"
 
 // parseSSMParameterName returns the SSM parameter name and whether the value has the "ssm:" prefix.
 func parseSSMParameterName(value string) (string, bool) {
-	if name, ok := strings.CutPrefix(value, ssmParameterPrefix); ok {
-		return name, true
+	_, name, ok := source.Split(value, "ssm")
+	return name, ok
+}
+
+// credentialFlagUsage is the help text of the --credential flag.
+const credentialFlagUsage = "Get username and password from a vault: ssm:<parameter-name> or wincred:<target> (Windows only)"
+
+// defaultUserName is the default value of the --user flag.
+const defaultUserName = "Administrator"
+
+// validateAuthOptions checks that exactly one of --pemfile, --password and --credential is specified
+// and that the specified value is valid.
+func validateAuthOptions(pemFile string, password bool, credentialSource string) error {
+	count := 0
+	if pemFile != "" {
+		count++
 	}
-	return "", false
+	if password {
+		count++
+	}
+	if credentialSource != "" {
+		count++
+	}
+	if count == 0 {
+		return errors.New("--pemfile, --password or --credential flag is required")
+	}
+	if count > 1 {
+		return errors.New("--pemfile, --password and --credential flags are mutually exclusive")
+	}
+	if pemFile != "" {
+		return validatePemFile(pemFile)
+	}
+	if credentialSource != "" {
+		if _, _, err := credential.Parse(credentialSource); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resolveUserName decides the RDP username.
+// precedence: --user explicitly set > vault username > default value of --user.
+func resolveUserName(userFlagChanged bool, flagUserName string, vaultUserName string) string {
+	if userFlagChanged || vaultUserName == "" {
+		return flagUserName
+	}
+	return vaultUserName
 }
 
 // Common validations

@@ -21,14 +21,8 @@ var ssmCmd = &cobra.Command{
 	Short: "Connect to EC2 instance via SSM Session Manager",
 	Long:  `Connect to EC2 instance via SSM Session Manager`,
 	Args: func(cmd *cobra.Command, args []string) error {
-		if cpPemFile == "" && !cpUserPassword {
-			return errors.New("--pemfile or --password flag is required")
-		}
-		if cpPemFile != "" {
-			err := validatePemFile(cpPemFile)
-			if err != nil {
-				return err
-			}
+		if err := validateAuthOptions(cpPemFile, cpUserPassword, cpCredential); err != nil {
+			return err
 		}
 		err := validatePort(cpPort)
 		if err != nil {
@@ -46,19 +40,20 @@ func init() {
 	ssmCmd.Flags().StringVarP(&cpInstanceId, "instance", "i", "", "EC2 Instance ID")
 	ssmCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	ssmCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
-	ssmCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
+	ssmCmd.Flags().StringVar(&cpUserName, "user", defaultUserName, "RDP username")
 	ssmCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")
+	ssmCmd.Flags().StringVarP(&cpCredential, "credential", "c", "", credentialFlagUsage)
 	ssmCmd.Flags().StringVar(&cpProfileName, "profile", "", "AWS profile name")
 	ssmCmd.Flags().StringVar(&cpRegionName, "region", "", "AWS region name")
 	//
 	ssmCmd.MarkFlagRequired("instance")
 	ssmCmd.MarkFlagFilename("pemfile", "pem")
-	ssmCmd.MarkFlagsMutuallyExclusive("pemfile", "password")
+	ssmCmd.MarkFlagsMutuallyExclusive("pemfile", "password", "credential")
 	// custom completion
 	ssmCmd.RegisterFlagCompletionFunc("region", invokeRegionCompletion)
 }
 
-func invokeSSMCommand(_ *cobra.Command, _ []string) error {
+func invokeSSMCommand(cmd *cobra.Command, _ []string) error {
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
@@ -88,7 +83,7 @@ func invokeSSMCommand(_ *cobra.Command, _ []string) error {
 	s.Done("")
 
 	// get administrator password
-	password, err := stepPassword(ec2api, ssmapi, ctx)
+	userName, password, err := stepCredential(cmd, ec2api, ssmapi, ctx)
 	if err != nil {
 		return err
 	}
@@ -125,7 +120,7 @@ func invokeSSMCommand(_ *cobra.Command, _ []string) error {
 	// connect
 	con.HostName = localHostName
 	con.Port = localPort
-	con.UserName = cpUserName
+	con.UserName = userName
 	con.PlainPassword = password
 	con.WaitFor = true // always true
 	ui.Verbose("RDP target %v:%v (user=%v)", con.HostName, con.Port, con.UserName)
