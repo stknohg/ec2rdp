@@ -35,12 +35,15 @@ type scheme struct {
 	validate func(ref string) error
 	// new creates the provider. (The reference has already been validated)
 	new func(ref string, deps Deps) Provider
+	// experimental marks the scheme as an experimental feature (a warning is shown when it is used).
+	experimental bool
 }
 
 // schemes is the registry of supported vaults.
 var schemes = map[string]scheme{
-	"ssm":     ssmScheme,
-	"wincred": wincredScheme,
+	"keychain": keychainScheme,
+	"ssm":      ssmScheme,
+	"wincred":  wincredScheme,
 }
 
 // Schemes returns the supported schemes in alphabetical order.
@@ -67,6 +70,12 @@ func Parse(value string) (string, string, error) {
 		return "", "", err
 	}
 	return name, ref, nil
+}
+
+// IsExperimental reports whether the scheme of the source ("<scheme>:<reference>") is experimental.
+func IsExperimental(value string) bool {
+	name, _, ok := source.Split(value, Schemes()...)
+	return ok && schemes[name].experimental
 }
 
 // New creates the provider for the source.

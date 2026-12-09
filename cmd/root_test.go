@@ -146,6 +146,14 @@ func Test_validateAuthOptions(t *testing.T) {
 	if runtime.GOOS != "windows" && err == nil {
 		t.Error("wincred must be rejected on non-Windows")
 	}
+	// keychain depends on the OS
+	err = validateAuthOptions("", false, "keychain:my-service")
+	if runtime.GOOS == "darwin" && err != nil {
+		t.Errorf("keychain is valid on macOS: %v", err)
+	}
+	if runtime.GOOS != "darwin" && (err == nil || !strings.Contains(err.Error(), "only supported on macOS")) {
+		t.Errorf("keychain must be rejected on non-macOS with the macOS-only error: %v", err)
+	}
 	if runtime.GOOS == "windows" {
 		if err := validateAuthOptions("", false, "wincred:TERMSRV/host"); err == nil {
 			t.Error("wincred:TERMSRV/ must be rejected")
