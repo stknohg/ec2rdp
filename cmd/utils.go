@@ -22,9 +22,7 @@ func isPortOpen(hostName string, port int) bool {
 	if err != nil {
 		return false
 	}
-	if conn == nil {
-		return false
-	}
+	conn.Close()
 	return true
 }
 
