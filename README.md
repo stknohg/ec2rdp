@@ -127,6 +127,12 @@ You can use `--profile`, `--region` parameters.
 PS C:\> ec2rdp public -i i-01234567890abcdef -p C:\project\example.pem --profile your_profile --region ap-northeast-1
 ```
 
+You can use `--verbose`(`-v`) flag to show detailed information (resolved local port, SSM session ID, WebSocket tunnel pid, etc.). The password and the private key are never displayed.
+
+```powershell
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -p C:\project\example.pem --verbose
+```
+
 You can override RDP connection settings by `--port`, `--user`, `--password` parameters.
 
 ```powershell

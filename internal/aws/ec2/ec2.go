@@ -146,11 +146,11 @@ func GetAdministratorPassword(api EC2API, ctx context.Context, instanceId string
 	}
 
 	// decrypt password
-	passowrd, err := decodePassword(*result.PasswordData, pemKey)
+	password, err := decodePassword(*result.PasswordData, pemKey)
 	if err != nil {
 		return "", err
 	}
-	return passowrd, nil
+	return password, nil
 }
 
 func decodePassword(passwordData string, pemKey []byte) (string, error) {

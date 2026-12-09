@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"github.com/stknohg/ec2rdp/internal/connector"
+	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
 // ssmCmd represents the ssm command
@@ -21,11 +21,8 @@ var ssmCmd = &cobra.Command{
 	Short: "Connect to EC2 instance via SSM Session Manager",
 	Long:  `Connect to EC2 instance via SSM Session Manager`,
 	Args: func(cmd *cobra.Command, args []string) error {
-		if installed, err := isSessionManagerPluginInstalled(); !installed {
-			return err
-		}
 		if cpPemFile == "" && !cpUserPassword {
-			return errors.New("--pemfile or --password flag is requied")
+			return errors.New("--pemfile or --password flag is required")
 		}
 		if cpPemFile != "" {
 			err := validatePemFile(cpPemFile)
@@ -50,7 +47,7 @@ func init() {
 	ssmCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	ssmCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	ssmCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
-	ssmCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP passowrd")
+	ssmCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")
 	ssmCmd.Flags().StringVar(&cpProfileName, "profile", "", "AWS profile name")
 	ssmCmd.Flags().StringVar(&cpRegionName, "region", "", "AWS region name")
 	//
@@ -62,43 +59,43 @@ func init() {
 }
 
 func invokeSSMCommand(_ *cobra.Command, _ []string) error {
-	// check if connector application installed
-	connector := connector.DefaultConnector{}
-	_, err := connector.IsInstalled()
-	if err != nil {
-		return err
-	}
-
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
 	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
+	printHeader("ssm", cfg.Region, cpProfileName)
+
+	// check if connector application installed
+	con := &connector.DefaultConnector{}
+	if err := stepClientInstalled(con); err != nil {
+		return err
+	}
+	if err := stepSessionManagerPlugin(); err != nil {
+		return err
+	}
 
 	// check instance exists
-	_, err = ec2.IsInstanceExist(ec2api, ctx, cpInstanceId)
-	if err != nil {
+	if err := stepInstanceExists(ec2api, ctx); err != nil {
 		return err
 	}
 
 	// check instance status
-	_, err = ssm.IsInstanceOnline(ssmapi, ctx, cpInstanceId)
-	if err != nil {
-		return err
+	s := ui.Progress("Checking SSM agent…", "SSM agent is online")
+	if _, err := ssm.IsInstanceOnline(ssmapi, ctx, cpInstanceId); err != nil {
+		return s.Fail(err)
 	}
+	s.Done("")
 
 	// get administrator password
-	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, cpUserPassword)
+	password, err := stepPassword(ec2api, ssmapi, ctx)
 	if err != nil {
 		return err
-	}
-	if message != "" {
-		fmt.Println(message)
 	}
 
 	// get hostname and local port
 	var localHostName = "localhost"
-	localPort, err := getLocalRDPPort(localHostName, 33389)
+	localPort, err := selectLocalPort(localHostName, 33389)
 	if err != nil {
 		return err
 	}
@@ -106,29 +103,45 @@ func invokeSSMCommand(_ *cobra.Command, _ []string) error {
 	// start port forwarding with SSM Session Manager Plugin
 	var ssmRegion = cfg.Region
 	var ssmProfile = getSSMProfileName(cpProfileName)
+	s = ui.Progress("Starting port forwarding…", "Port forwarding ready")
 	ssmResult, err := ssm.StartSSMSessionPortForward(ssmapi, ctx, cpInstanceId, cpPort, localPort, "ec2rdp ssm", ssmRegion, ssmProfile)
+	if ssmResult != nil && ssmResult.SessionId != "" {
+		ui.Verbose("SessionId=%v pid=%v", ssmResult.SessionId, ssmResult.ProcessId)
+	}
 	if err != nil {
+		err = s.Fail(err)
+		if ssmResult != nil && ssmResult.SessionId != "" {
+			stepTerminateSSMSession(ssmResult)
+		}
 		return err
 	}
-	fmt.Printf("Starting session with SessionId: %v\n", ssmResult.SessionId)
-	for i := 1; ; i++ {
-		if isPortOpen(localHostName, localPort) {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
-		if i >= 10 {
-			return fmt.Errorf("%v port %v is not open", localHostName, localPort)
-		}
+	if err := waitForPort(localHostName, localPort); err != nil {
+		err = s.Fail(err)
+		stepTerminateSSMSession(ssmResult)
+		return err
 	}
-	fmt.Printf("Start listening %v:%v\n", localHostName, localPort)
+	s.Done(fmt.Sprintf("%v:%v → %v", localHostName, localPort, cpPort))
 
 	// connect
-	connector.HostName = localHostName
-	connector.Port = localPort
-	connector.UserName = cpUserName
-	connector.PlainPassword = password
-	connector.WaitFor = true // always true
-	return connectSSMInstance(&connector, ssmResult)
+	con.HostName = localHostName
+	con.Port = localPort
+	con.UserName = cpUserName
+	con.PlainPassword = password
+	con.WaitFor = true // always true
+	ui.Verbose("RDP target %v:%v (user=%v)", con.HostName, con.Port, con.UserName)
+	return runConnection(con, true, "Connected. Close the Remote Desktop window to end the session.", func() {
+		stepTerminateSSMSession(ssmResult)
+	})
+}
+
+// stepTerminateSSMSession terminates the SSM session. A failure is displayed but not returned.
+func stepTerminateSSMSession(ret *ssm.StartSSMSessionPluginResult) {
+	s := ui.Progress("Terminating SSM session…", "SSM session terminated")
+	if err := ssm.TerminateSSMSession(ret.API, context.Background(), ret.SessionId); err != nil {
+		s.Fail(err)
+		return
+	}
+	s.Done("")
 }
 
 func getSSMProfileName(input string) string {
@@ -138,29 +151,23 @@ func getSSMProfileName(input string) string {
 	return os.Getenv("AWS_PROFILE")
 }
 
-func isSessionManagerPluginInstalled() (bool, error) {
-	_, err := exec.LookPath("session-manager-plugin")
+func isSessionManagerPluginInstalled() (string, error) {
+	path, err := exec.LookPath("session-manager-plugin")
 	if err != nil {
 		// ref : https://github.com/aws/aws-cli/blob/2.11.16/awscli/customizations/sessionmanager.py#L23-L28
-		return false, errors.New(`SessionManagerPlugin is not found.
+		return "", errors.New(`SessionManagerPlugin is not found.
 Please refer to SessionManager Documentation here: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-troubleshooting.html#plugin-not-found`)
 	}
-	return true, nil
+	return path, nil
 }
 
-func connectSSMInstance(con connector.Connector, ret *ssm.StartSSMSessionPluginResult) error {
-	err := con.PreConnect()
+// stepSessionManagerPlugin checks the Session Manager plugin is installed.
+func stepSessionManagerPlugin() error {
+	const title = "Session Manager plugin found"
+	path, err := isSessionManagerPluginInstalled()
 	if err != nil {
-		return err
+		return ui.StepFail(title, err)
 	}
-	err = con.Connect()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		con.PostConnect()
-		fmt.Printf("Terminate SSM session%v\n", ret.SessionId)
-		ssm.TerminateSSMSession(ret.API, context.Background(), ret.SessionId)
-	}()
+	ui.StepDone(title, path)
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"github.com/stknohg/ec2rdp/internal/connector"
+	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
 var publicNoWait bool
@@ -21,7 +22,7 @@ var publicCmd = &cobra.Command{
 	Long:  `Connect to public EC2 instance`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		if cpPemFile == "" && !cpUserPassword {
-			return errors.New("--pemfile or --password flag is requied")
+			return errors.New("--pemfile or --password flag is required")
 		}
 		if cpPemFile != "" {
 			err := validatePemFile(cpPemFile)
@@ -46,7 +47,7 @@ func init() {
 	publicCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	publicCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	publicCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
-	publicCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP passowrd")
+	publicCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")
 	publicCmd.Flags().StringVar(&cpProfileName, "profile", "", "AWS profile name")
 	publicCmd.Flags().StringVar(&cpRegionName, "region", "", "AWS region name")
 	// original parameters
@@ -60,64 +61,51 @@ func init() {
 }
 
 func invokePublicCommand(_ *cobra.Command, _ []string) error {
-	// check if connector application installed
-	connector := connector.DefaultConnector{}
-	_, err := connector.IsInstalled()
-	if err != nil {
-		return err
-	}
-
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
 	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
+	printHeader("public", cfg.Region, cpProfileName)
+
+	// check if connector application installed
+	con := &connector.DefaultConnector{}
+	if err := stepClientInstalled(con); err != nil {
+		return err
+	}
 
 	// check instance exists
-	_, err = ec2.IsInstanceExist(ec2api, ctx, cpInstanceId)
-	if err != nil {
+	if err := stepInstanceExists(ec2api, ctx); err != nil {
 		return err
 	}
 
 	// get public hostname
+	s := ui.Progress("Resolving public hostname…", "Public hostname resolved")
 	hostName, err := ec2.GetPublicHostName(ec2api, ctx, cpInstanceId)
 	if err != nil {
-		return err
+		return s.Fail(err)
 	}
+	s.Done(hostName)
 
 	// test port is open
+	s = ui.Progress(fmt.Sprintf("Checking port %v…", cpPort), fmt.Sprintf("Port %v is reachable", cpPort))
 	if !isPortOpen(hostName, cpPort) {
-		return fmt.Errorf("failed to test TCP connection. (Port=%v)", cpPort)
+		return s.Fail(fmt.Errorf("failed to test TCP connection. (Port=%v)", cpPort))
 	}
-	fmt.Printf("Remote host %v port %v is open\n", hostName, cpPort)
+	s.Done(hostName)
 
 	// get administrator password
-	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, cpUserPassword)
+	password, err := stepPassword(ec2api, ssmapi, ctx)
 	if err != nil {
 		return err
-	}
-	if message != "" {
-		fmt.Println(message)
 	}
 
 	// connect
-	connector.HostName = hostName
-	connector.Port = cpPort
-	connector.UserName = cpUserName
-	connector.PlainPassword = password
-	connector.WaitFor = !publicNoWait
-	return connectPublicInstance(&connector)
-}
-
-func connectPublicInstance(con connector.Connector) error {
-	err := con.PreConnect()
-	if err != nil {
-		return err
-	}
-	err = con.Connect()
-	if err != nil {
-		return err
-	}
-	defer con.PostConnect()
-	return nil
+	con.HostName = hostName
+	con.Port = cpPort
+	con.UserName = cpUserName
+	con.PlainPassword = password
+	con.WaitFor = !publicNoWait
+	ui.Verbose("RDP target %v:%v (user=%v, wait=%v)", con.HostName, con.Port, con.UserName, con.WaitFor)
+	return runConnection(con, con.WaitFor, "Connected. Close the Remote Desktop window to remove the saved credential.", nil)
 }

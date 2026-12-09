@@ -21,7 +21,6 @@ func (f *DefaultConnector) IsInstalled() (bool, error) {
 }
 
 func (f *DefaultConnector) PreConnect() error {
-	fmt.Printf("Save credential TERMSRV/%v to Credential Manager\n", f.HostName)
 	//cmd := exec.Command("cmdkey", fmt.Sprintf("/generic:TERMSRV/%v", f.HostName), fmt.Sprintf("/user:%v", f.UserName), fmt.Sprintf("/pass:%v", f.PlainPassword))
 	//cmd.Run()
 
@@ -41,7 +40,6 @@ func (f *DefaultConnector) PreConnect() error {
 
 func (f *DefaultConnector) Connect() error {
 	// invoke mstsc
-	fmt.Printf("Connect to %v:%v\n", f.HostName, f.Port)
 	cmd := exec.Command("mstsc", fmt.Sprintf("/v:%v:%v", f.HostName, f.Port), "/f")
 	if f.WaitFor {
 		cmd.Run()
@@ -54,7 +52,6 @@ func (f *DefaultConnector) Connect() error {
 }
 
 func (f *DefaultConnector) PostConnect() error {
-	fmt.Printf("Delete credential TERMSRV/%v from Credential Manager\n", f.HostName)
 	//cmd := exec.Command("cmdkey", fmt.Sprintf("/delete:TERMSRV/%v", f.HostName))
 	//cmd.Run()
 
@@ -64,4 +61,12 @@ func (f *DefaultConnector) PostConnect() error {
 		return err
 	}
 	return cred.Delete()
+}
+
+func (f *DefaultConnector) ClientName() string {
+	return "mstsc.exe"
+}
+
+func (f *DefaultConnector) CredentialTarget() string {
+	return fmt.Sprintf("TERMSRV/%v", f.HostName)
 }

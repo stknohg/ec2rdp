@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/hashicorp/go-version"
@@ -16,6 +15,7 @@ import (
 	"github.com/stknohg/ec2rdp/internal/aws/ec2instanceconnect"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"github.com/stknohg/ec2rdp/internal/connector"
+	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
 var (
@@ -28,11 +28,8 @@ var eiceCmd = &cobra.Command{
 	Short: "Connect to EC2 instance via EC2 Instance Connect Endpoint",
 	Long:  `Connect to EC2 instance via EC2 Instance Connect Endpoint`,
 	Args: func(cmd *cobra.Command, args []string) error {
-		if installed, err := isAWSCLIInstalled(); !installed {
-			return err
-		}
 		if cpPemFile == "" && !cpUserPassword {
-			return errors.New("--pemfile or --password flag is requied")
+			return errors.New("--pemfile or --password flag is required")
 		}
 		if cpPemFile != "" {
 			err := validatePemFile(cpPemFile)
@@ -57,7 +54,7 @@ func init() {
 	eiceCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	eiceCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	eiceCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
-	eiceCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP passowrd")
+	eiceCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")
 	eiceCmd.Flags().StringVar(&cpProfileName, "profile", "", "AWS profile name")
 	eiceCmd.Flags().StringVar(&cpRegionName, "region", "", "AWS region name")
 	eiceCmd.Flags().StringVarP(&eiceEndpointId, "endpointid", "e", "", "EC2 Instance Connect Endpoint ID")
@@ -70,124 +67,130 @@ func init() {
 }
 
 func invokeEICECommand(_ *cobra.Command, _ []string) error {
-	// check if connector application installed
-	connector := connector.DefaultConnector{}
-	_, err := connector.IsInstalled()
-	if err != nil {
-		return err
-	}
-
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
 	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
+	printHeader("eice", cfg.Region, cpProfileName)
+
+	// check if connector application installed
+	con := &connector.DefaultConnector{}
+	if err := stepClientInstalled(con); err != nil {
+		return err
+	}
+	if err := stepAWSCLI(); err != nil {
+		return err
+	}
 
 	// check instance exists
-	_, err = ec2.IsInstanceExist(ec2api, ctx, cpInstanceId)
-	if err != nil {
+	if err := stepInstanceExists(ec2api, ctx); err != nil {
 		return err
 	}
 
 	// get instance metadata information
+	s := ui.Progress("Checking instance state…", "Instance is running")
 	metadata, err := ec2.GetInstanceMetadataForEICE(ec2api, ctx, cpInstanceId)
 	if err != nil {
-		return err
+		return s.Fail(err)
 	}
 	if metadata.State.Name != types.InstanceStateNameRunning {
-		return fmt.Errorf("instance %v is %v (status code=%d)", cpInstanceId, metadata.State.Name, *metadata.State.Code)
+		return s.Fail(fmt.Errorf("instance %v is %v (status code=%d)", cpInstanceId, metadata.State.Name, *metadata.State.Code))
 	}
+	s.Done("")
+	ui.Verbose("private ip=%v vpc=%v", metadata.PrivateIpAddress, metadata.VpcId)
 
-	// get EC2 Insntance Connect Endpoint information
+	// get EC2 Instance Connect Endpoint information
+	s = ui.Progress("Finding EC2 Instance Connect Endpoint…", "EC2 Instance Connect Endpoint found")
 	var fetchResult *ec2.EICEndpointMetadata
 	if eiceEndpointId != "" {
 		fetchResult, err = ec2.FetchEICEndpointById(ec2api, ctx, eiceEndpointId)
-		if err != nil {
-			return err
-		}
 	} else {
 		fetchResult, err = ec2.FetchEICEndpointByVpc(ec2api, ctx, metadata.VpcId)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Find EC2 Instance Connect Endpoint %v in the VPC\n", fetchResult.EndpointId)
 	}
+	if err != nil {
+		return s.Fail(err)
+	}
+	s.Done(fetchResult.EndpointId)
+	ui.Verbose("endpoint dns=%v", fetchResult.DnsName)
+
 	// get administrator password
-	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, cpUserPassword)
+	password, err := stepPassword(ec2api, ssmapi, ctx)
 	if err != nil {
 		return err
-	}
-	if message != "" {
-		fmt.Println(message)
 	}
 
 	// get hostname and local port
 	var localHostName = "localhost"
-	localPort, err := getLocalRDPPort(localHostName, 33389)
+	localPort, err := selectLocalPort(localHostName, 33389)
 	if err != nil {
 		return err
 	}
 
 	// Open WebSocket tunnel with AWS CLI
+	s = ui.Progress("Opening WebSocket tunnel…", "WebSocket tunnel ready")
 	wspid, err := ec2instanceconnect.OpenTunnel(cfg, ctx, fetchResult.EndpointId, fetchResult.DnsName, metadata.PrivateIpAddress, localPort, cpPort)
 	if err != nil {
+		return s.Fail(err)
+	}
+	ui.Verbose("WebSocket tunnel pid=%v", wspid)
+	if err := waitForPort(localHostName, localPort); err != nil {
+		err = s.Fail(err)
+		stepCloseTunnel(wspid)
 		return err
 	}
-	fmt.Printf("Opening WebSocket tunnel (pid=%v)\n", wspid)
-	for i := 1; ; i++ {
-		if isPortOpen(localHostName, localPort) {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
-		if i >= 10 {
-			return fmt.Errorf("%v port %v is not open", localHostName, localPort)
-		}
-	}
-	fmt.Printf("Start listening %v:%v\n", localHostName, localPort)
+	s.Done(fmt.Sprintf("%v:%v → %v", localHostName, localPort, cpPort))
 
 	// connect
-	connector.HostName = localHostName
-	connector.Port = localPort
-	connector.UserName = cpUserName
-	connector.PlainPassword = password
-	connector.WaitFor = true // always true
-	return connectEICEInstance(&connector, wspid)
+	con.HostName = localHostName
+	con.Port = localPort
+	con.UserName = cpUserName
+	con.PlainPassword = password
+	con.WaitFor = true // always true
+	ui.Verbose("RDP target %v:%v (user=%v)", con.HostName, con.Port, con.UserName)
+	return runConnection(con, true, "Connected. Close the Remote Desktop window to end the session.", func() {
+		stepCloseTunnel(wspid)
+	})
 }
 
-func isAWSCLIInstalled() (bool, error) {
+// stepCloseTunnel closes the WebSocket tunnel. A failure is displayed but not returned.
+func stepCloseTunnel(wspid int) {
+	s := ui.Progress("Closing WebSocket tunnel…", "WebSocket tunnel closed")
+	if err := ec2instanceconnect.CloseTunnel(wspid); err != nil {
+		s.Fail(err)
+		return
+	}
+	s.Done("")
+}
+
+// stepAWSCLI checks the AWS CLI is installed.
+func stepAWSCLI() error {
+	const title = "AWS CLI found"
+	v, err := isAWSCLIInstalled()
+	if err != nil {
+		return ui.StepFail(title, err)
+	}
+	ui.StepDone(title, "v"+v)
+	return nil
+}
+
+func isAWSCLIInstalled() (string, error) {
 	_, err := exec.LookPath("aws")
 	if err != nil {
-		return false, errors.New("AWS CLI is not found")
+		return "", errors.New("AWS CLI is not found")
 	}
 	output, err := exec.Command("aws", "--version").Output()
 	if err != nil {
-		return false, errors.New("failed to get AWS CLI version")
+		return "", errors.New("failed to get AWS CLI version")
 	}
 	cliVersion, err := version.NewVersion(strings.Split(strings.Split(string(output), " ")[0], "/")[1])
 	if err != nil {
-		return false, errors.New("failed to get AWS CLI version")
+		return "", errors.New("failed to get AWS CLI version")
 	}
 	constraint, _ := version.NewConstraint(">=2.12.0")
 	result := constraint.Check(cliVersion)
 	if !result {
-		return false, fmt.Errorf("AWS CLI 2.12.0 later is required (current version=%s)", cliVersion)
+		return "", fmt.Errorf("AWS CLI 2.12.0 later is required (current version=%s)", cliVersion)
 	}
-	return true, nil
-}
-
-func connectEICEInstance(con connector.Connector, wspid int) error {
-	err := con.PreConnect()
-	if err != nil {
-		return err
-	}
-	err = con.Connect()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		con.PostConnect()
-		fmt.Printf("Close WebSocket tunnel (pid=%v)\n", wspid)
-		ec2instanceconnect.CloseTunnel(wspid)
-	}()
-	return nil
+	return cliVersion.String(), nil
 }

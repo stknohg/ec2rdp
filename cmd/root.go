@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
 // Common parameters
@@ -17,6 +18,7 @@ var (
 	cpUserPassword bool
 	cpProfileName  string
 	cpRegionName   string
+	cpVerbose      bool
 )
 
 // rootCmd represents the base command when called without any subcommands
@@ -25,6 +27,11 @@ var rootCmd = &cobra.Command{
 	Short:        "Remote Desktop utility for Amazon EC2",
 	Long:         `Remote Desktop utility for Amazon EC2.`,
 	SilenceUsage: true,
+	// errors are printed by Execute (once, under the failed step when it was reported by a step)
+	SilenceErrors: true,
+	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		ui.SetVerbose(cpVerbose)
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
@@ -32,12 +39,15 @@ var rootCmd = &cobra.Command{
 func Execute() {
 	err := rootCmd.Execute()
 	if err != nil {
+		if !ui.IsReported(err) {
+			ui.Error(err)
+		}
 		os.Exit(1)
 	}
 }
 
 func init() {
-	// do nothing
+	rootCmd.PersistentFlags().BoolVarP(&cpVerbose, "verbose", "v", false, "Show detailed progress information")
 }
 
 // ssmParameterPrefix is the prefix of the --pemfile value which indicates an SSM parameter name.
