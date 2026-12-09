@@ -40,7 +40,7 @@ func getLocalRDPPort(localHost string, startPort int) (int, error) {
 // readPemKey reads the private key from SSM Parameter Store ("ssm:" prefix) or a file.
 func readPemKey(ssmapi ssm.SSMAPI, ctx context.Context, pemFile string) ([]byte, error) {
 	if name, ok := parseSSMParameterName(pemFile); ok {
-		value, err := ssm.GetParameterValue(ssmapi, ctx, name)
+		value, err := ssm.GetSecureStringValue(ssmapi, ctx, name)
 		if err != nil {
 			return nil, err
 		}

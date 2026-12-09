@@ -28,14 +28,8 @@ var eiceCmd = &cobra.Command{
 	Short: "Connect to EC2 instance via EC2 Instance Connect Endpoint",
 	Long:  `Connect to EC2 instance via EC2 Instance Connect Endpoint`,
 	Args: func(cmd *cobra.Command, args []string) error {
-		if cpPemFile == "" && !cpUserPassword {
-			return errors.New("--pemfile or --password flag is required")
-		}
-		if cpPemFile != "" {
-			err := validatePemFile(cpPemFile)
-			if err != nil {
-				return err
-			}
+		if err := validateAuthOptions(cpPemFile, cpUserPassword, cpCredential); err != nil {
+			return err
 		}
 		err := validatePort(cpPort)
 		if err != nil {
@@ -53,20 +47,21 @@ func init() {
 	eiceCmd.Flags().StringVarP(&cpInstanceId, "instance", "i", "", "EC2 Instance ID")
 	eiceCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	eiceCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
-	eiceCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
+	eiceCmd.Flags().StringVar(&cpUserName, "user", defaultUserName, "RDP username")
 	eiceCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")
+	eiceCmd.Flags().StringVarP(&cpCredential, "credential", "c", "", credentialFlagUsage)
 	eiceCmd.Flags().StringVar(&cpProfileName, "profile", "", "AWS profile name")
 	eiceCmd.Flags().StringVar(&cpRegionName, "region", "", "AWS region name")
 	eiceCmd.Flags().StringVarP(&eiceEndpointId, "endpointid", "e", "", "EC2 Instance Connect Endpoint ID")
 	//
 	eiceCmd.MarkFlagRequired("instance")
 	eiceCmd.MarkFlagFilename("pemfile", "pem")
-	eiceCmd.MarkFlagsMutuallyExclusive("pemfile", "password")
+	eiceCmd.MarkFlagsMutuallyExclusive("pemfile", "password", "credential")
 	// custom completion
 	eiceCmd.RegisterFlagCompletionFunc("region", invokeRegionCompletion)
 }
 
-func invokeEICECommand(_ *cobra.Command, _ []string) error {
+func invokeEICECommand(cmd *cobra.Command, _ []string) error {
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
@@ -115,7 +110,7 @@ func invokeEICECommand(_ *cobra.Command, _ []string) error {
 	ui.Verbose("endpoint dns=%v", fetchResult.DnsName)
 
 	// get administrator password
-	password, err := stepPassword(ec2api, ssmapi, ctx)
+	userName, password, err := stepCredential(cmd, ec2api, ssmapi, ctx)
 	if err != nil {
 		return err
 	}
@@ -144,7 +139,7 @@ func invokeEICECommand(_ *cobra.Command, _ []string) error {
 	// connect
 	con.HostName = localHostName
 	con.Port = localPort
-	con.UserName = cpUserName
+	con.UserName = userName
 	con.PlainPassword = password
 	con.WaitFor = true // always true
 	ui.Verbose("RDP target %v:%v (user=%v)", con.HostName, con.Port, con.UserName)

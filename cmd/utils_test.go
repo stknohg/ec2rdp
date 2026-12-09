@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -52,7 +53,7 @@ func Test_readPemKey(t *testing.T) {
 	// when ssm: prefix is specified
 	var value = "dummy-pem-content"
 	var mock = &mockSSMAPI{
-		GetParameterOutput: &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value}},
+		GetParameterOutput: &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value, Type: types.ParameterTypeSecureString}},
 	}
 	result, err := readPemKey(mock, context.Background(), "ssm:/ec2/keypair/key-0123456789abcdef0")
 	if err != nil {
@@ -63,6 +64,19 @@ func Test_readPemKey(t *testing.T) {
 	}
 	if mock.RequestedName != "/ec2/keypair/key-0123456789abcdef0" {
 		t.Errorf("Invalid parameter name : %v", mock.RequestedName)
+	}
+
+	// when parameter is not a SecureString
+	for _, paramType := range []types.ParameterType{types.ParameterTypeString, types.ParameterTypeStringList} {
+		mock = &mockSSMAPI{
+			GetParameterOutput: &ssm.GetParameterOutput{Parameter: &types.Parameter{Value: &value, Type: paramType}},
+		}
+		result, err = readPemKey(mock, context.Background(), "ssm:/ec2/keypair/key-0123456789abcdef0")
+		if err == nil || result != nil {
+			t.Errorf("%v parameter must be rejected", paramType)
+		} else if strings.Contains(err.Error(), value) {
+			t.Errorf("error must not include the value: %v", err)
+		}
 	}
 
 	// when SSM API returns error

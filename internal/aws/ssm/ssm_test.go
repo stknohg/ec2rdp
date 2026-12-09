@@ -3,6 +3,7 @@ package ssm
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -82,17 +83,17 @@ func Test_IsInstanceOnline(t *testing.T) {
 	}
 }
 
-func Test_GetParameterValue(t *testing.T) {
+func Test_GetSecureStringValue(t *testing.T) {
 	var name = "/ec2/keypair/key-0123456789abcdef0"
 	var value = "dummy-value"
 
 	// when parameter exists
 	var mock = &MockAPI{
 		GetParameterOutput: &ssm.GetParameterOutput{
-			Parameter: &types.Parameter{Name: &name, Value: &value},
+			Parameter: &types.Parameter{Name: &name, Value: &value, Type: types.ParameterTypeSecureString},
 		},
 	}
-	var result, err = GetParameterValue(mock, context.TODO(), name)
+	var result, err = GetSecureStringValue(mock, context.TODO(), name)
 	if err != nil {
 		t.Error("Failed to get parameter value")
 	}
@@ -100,20 +101,40 @@ func Test_GetParameterValue(t *testing.T) {
 		t.Error("Invalid parameter value")
 	}
 
+	// when type is not SecureString
+	for _, paramType := range []types.ParameterType{types.ParameterTypeString, types.ParameterTypeStringList} {
+		mock = &MockAPI{
+			GetParameterOutput: &ssm.GetParameterOutput{
+				Parameter: &types.Parameter{Name: &name, Value: &value, Type: paramType},
+			},
+		}
+		result, err = GetSecureStringValue(mock, context.TODO(), name)
+		if err == nil {
+			t.Errorf("%v parameter must be rejected", paramType)
+			continue
+		}
+		if result != "" || strings.Contains(err.Error(), value) {
+			t.Errorf("value must not be returned or included in the error: %v", err)
+		}
+		if !strings.Contains(err.Error(), "must be a SecureString (current type: "+string(paramType)+")") {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+
 	// when value is nil
 	mock = &MockAPI{
 		GetParameterOutput: &ssm.GetParameterOutput{
-			Parameter: &types.Parameter{Name: &name},
+			Parameter: &types.Parameter{Name: &name, Type: types.ParameterTypeSecureString},
 		},
 	}
-	_, err = GetParameterValue(mock, context.TODO(), name)
+	_, err = GetSecureStringValue(mock, context.TODO(), name)
 	if err == nil {
 		t.Error("Parameter value is nil")
 	}
 
 	// when API returns error
 	mock = &MockAPI{Error: errors.New("access denied")}
-	_, err = GetParameterValue(mock, context.TODO(), name)
+	_, err = GetSecureStringValue(mock, context.TODO(), name)
 	if err == nil {
 		t.Error("API error must be returned")
 	}
