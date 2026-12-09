@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -56,6 +57,10 @@ func stepInstanceExists(ec2api ec2.EC2API, ctx context.Context) error {
 func stepCredential(cmd *cobra.Command, ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context) (string, string, error) {
 	userChanged := cmd.Flags().Changed("user")
 	if cpCredential != "" {
+		if credential.IsExperimental(cpCredential) {
+			name, _, _ := strings.Cut(cpCredential, ":")
+			ui.Warn(name + ": is an experimental feature")
+		}
 		s := ui.Progress("Retrieving credential…", "Credential retrieved")
 		provider, err := credential.New(cpCredential, credential.Deps{SSM: func() ssm.SSMAPI { return ssmapi }})
 		if err != nil {

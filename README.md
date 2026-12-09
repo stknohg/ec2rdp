@@ -128,6 +128,7 @@ The `--credential`(`-c`) flag gets **both** the username and the password from a
 | --- | --- | --- |
 | `ssm:` | SSM parameter name | SSM Parameter Store parameter (must be a SecureString) |
 | `wincred:` | target name | Windows Credential Manager generic credential (Windows only) |
+| `keychain:` | service name | macOS Keychain generic password (macOS only, Experimental) |
 
 ```powershell
 # SSM Parameter Store
@@ -135,6 +136,9 @@ PS C:\> ec2rdp ssm -i i-01234567890abcdef -c ssm:/ec2rdp/admin
 
 # Windows Credential Manager (generic credential)
 PS C:\> ec2rdp ssm -i i-01234567890abcdef -c wincred:my-ec2-admin
+
+# macOS Keychain (macOS only, Experimental)
+$ ec2rdp ssm -i i-01234567890abcdef -c keychain:my-ec2-admin
 ```
 
 **SSM Parameter Store**
@@ -156,6 +160,23 @@ The IAM principal needs `ssm:GetParameter` on the parameter, and `kms:Decrypt` o
 
 The username and the password are read from a generic credential (you can create it with `cmdkey /generic:<target> /user:<user> /pass:<password>` or the Credential Manager control panel).  
 Targets starting with `TERMSRV/` cannot be used because ec2rdp itself overwrites and deletes `TERMSRV/<host>` credentials while connecting.
+
+**macOS Keychain (Experimental)**
+
+> [!WARNING]
+> This feature is experimental and has not been tested on a real macOS machine yet. ec2rdp prints a warning when it is used.
+
+The password and the username are read from a generic password item in your login keychain (default keychain search list) whose service name (`svce`) is `<service>`. The password is the item's password and the username is the item's account (`acct`). If the account is empty, the username falls back to `--user`/`Administrator`.  
+ec2rdp runs the macOS `security` command (`security find-generic-password -s <service> -w`) without a shell, so the password is never put on a command line.
+
+```bash
+# -w is the last option and has no value, so security prompts for the password (it is not put on the command line)
+$ security add-generic-password -s my-ec2-admin -a Administrator -w
+```
+
+You can also create the item with the Keychain Access app (Name = service, Account = account).  
+macOS may show a dialog asking whether to allow `security` to access the item. Choose Allow (or Always Allow) to continue.  
+Known limitation: `security -w` may print the password as a hex string when it contains non-ASCII or non-printable characters, and ec2rdp does not decode it. Use ASCII passwords with this feature.
 
 **Username precedence**
 
