@@ -23,7 +23,6 @@ func (f *DefaultConnector) PreConnect() error {
 
 func (f *DefaultConnector) Connect() error {
 	// start Parallels Client
-	fmt.Printf("Connect to %v:%v\n", f.HostName, f.Port)
 	var rasUrl = fmt.Sprintf("tuxclient:///?Command=LaunchApp&ConnType=2&Server=%v&Backup=&Port=%v&LoginEx=%v&Password=%v", f.HostName, f.Port, f.UserName, f.PlainPassword)
 	cmd := exec.Command("open", rasUrl)
 	cmd.Start()
@@ -38,4 +37,12 @@ func (f *DefaultConnector) Connect() error {
 func (f *DefaultConnector) PostConnect() error {
 	// do nothing
 	return nil
+}
+
+func (f *DefaultConnector) ClientName() string {
+	return "Parallels Client"
+}
+
+func (f *DefaultConnector) CredentialTarget() string {
+	return ""
 }

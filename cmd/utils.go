@@ -6,21 +6,13 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
-	"golang.org/x/term"
+	"github.com/stknohg/ec2rdp/internal/ui"
 )
-
-func readPrompt(prompt string) string {
-	fmt.Print(prompt)
-	val, _ := term.ReadPassword(int(syscall.Stdin))
-	fmt.Printf("\n")
-	return string(val)
-}
 
 func isPortOpen(hostName string, port int) bool {
 	if port < 1 || port > 65535 {
@@ -59,23 +51,22 @@ func readPemKey(ssmapi ssm.SSMAPI, ctx context.Context, pemFile string) ([]byte,
 	return os.ReadFile(pemFile)
 }
 
-func getAdministratorPasswordWithPrompt(ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context, instanceId string, pemFile string, prompt bool) (string, string, error) {
+func getAdministratorPasswordWithPrompt(ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context, instanceId string, pemFile string, prompt bool) (string, error) {
 	if prompt {
-		password := readPrompt("Enter password:")
-		return password, "", nil
+		return ui.Prompt("Enter password:"), nil
 	}
 	pemKey, err := readPemKey(ssmapi, ctx, pemFile)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	password, err := ec2.GetAdministratorPassword(ec2api, ctx, instanceId, pemKey)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	if password == "" {
-		return "", "", fmt.Errorf("EC2 PasswordData is empty. Use --password flag instead")
+		return "", fmt.Errorf("EC2 PasswordData is empty. Use --password flag instead")
 	}
-	return password, "Administrator password acquisition completed", nil
+	return password, nil
 }
 
 func invokeRegionCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
