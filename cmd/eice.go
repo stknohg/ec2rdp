@@ -14,6 +14,7 @@ import (
 	"github.com/stknohg/ec2rdp/internal/aws"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2instanceconnect"
+	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"github.com/stknohg/ec2rdp/internal/connector"
 )
 
@@ -53,7 +54,7 @@ var eiceCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(eiceCmd)
 	eiceCmd.Flags().StringVarP(&cpInstanceId, "instance", "i", "", "EC2 Instance ID")
-	eiceCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", ".pem file path")
+	eiceCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
 	eiceCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	eiceCmd.Flags().StringVar(&cpUserName, "user", "Administrator", "RDP username")
 	eiceCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP passowrd")
@@ -79,6 +80,7 @@ func invokeEICECommand(_ *cobra.Command, _ []string) error {
 	// get aws config
 	cfg := aws.GetConfig(cpProfileName, cpRegionName)
 	ec2api := ec2.NewAPI(cfg)
+	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
 
 	// check instance exists
@@ -111,7 +113,7 @@ func invokeEICECommand(_ *cobra.Command, _ []string) error {
 		fmt.Printf("Find EC2 Instance Connect Endpoint %v in the VPC\n", fetchResult.EndpointId)
 	}
 	// get administrator password
-	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ctx, cpInstanceId, cpPemFile, cpUserPassword)
+	password, message, err := getAdministratorPasswordWithPrompt(ec2api, ssmapi, ctx, cpInstanceId, cpPemFile, cpUserPassword)
 	if err != nil {
 		return err
 	}

@@ -18,6 +18,8 @@ type SSMAPI interface {
 	StartSession(ctx context.Context, params *ssm.StartSessionInput, optFns ...func(*ssm.Options)) (*ssm.StartSessionOutput, error)
 
 	TerminateSession(ctx context.Context, params *ssm.TerminateSessionInput, optFns ...func(*ssm.Options)) (*ssm.TerminateSessionOutput, error)
+
+	GetParameter(ctx context.Context, params *ssm.GetParameterInput, optFns ...func(*ssm.Options)) (*ssm.GetParameterOutput, error)
 }
 
 type StartSSMSessionPluginResult struct {
@@ -119,4 +121,20 @@ func TerminateSSMSession(api SSMAPI, ctx context.Context, sessionId string) erro
 		return err
 	}
 	return nil
+}
+
+// GetParameterValue returns the value of the specified parameter. SecureString parameters are decrypted.
+func GetParameterValue(api SSMAPI, ctx context.Context, name string) (string, error) {
+	input := &ssm.GetParameterInput{
+		Name:           &name,
+		WithDecryption: aws.Bool(true),
+	}
+	result, err := api.GetParameter(ctx, input)
+	if err != nil {
+		return "", err
+	}
+	if result == nil || result.Parameter == nil || result.Parameter.Value == nil {
+		return "", fmt.Errorf("parameter %v has no value", name)
+	}
+	return *result.Parameter.Value, nil
 }

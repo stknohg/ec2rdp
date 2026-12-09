@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
+	"github.com/stknohg/ec2rdp/internal/aws/ssm"
 	"golang.org/x/term"
 )
 
@@ -45,12 +47,28 @@ func getLocalRDPPort(localHost string, startPort int) (int, error) {
 	return 65535, fmt.Errorf("failed to find local proxy port")
 }
 
-func getAdministratorPasswordWithPrompt(ec2api ec2.EC2API, ctx context.Context, instanceId string, pemFile string, prompt bool) (string, string, error) {
+// readPemKey reads the private key from SSM Parameter Store ("ssm:" prefix) or a file.
+func readPemKey(ssmapi ssm.SSMAPI, ctx context.Context, pemFile string) ([]byte, error) {
+	if name, ok := parseSSMParameterName(pemFile); ok {
+		value, err := ssm.GetParameterValue(ssmapi, ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(value), nil
+	}
+	return os.ReadFile(pemFile)
+}
+
+func getAdministratorPasswordWithPrompt(ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ctx context.Context, instanceId string, pemFile string, prompt bool) (string, string, error) {
 	if prompt {
 		password := readPrompt("Enter password:")
 		return password, "", nil
 	}
-	password, err := ec2.GetAdministratorPassword(ec2api, ctx, instanceId, pemFile)
+	pemKey, err := readPemKey(ssmapi, ctx, pemFile)
+	if err != nil {
+		return "", "", err
+	}
+	password, err := ec2.GetAdministratorPassword(ec2api, ctx, instanceId, pemKey)
 	if err != nil {
 		return "", "", err
 	}

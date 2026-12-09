@@ -2,6 +2,7 @@ package ec2
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -190,6 +191,11 @@ func Test_FetchEICEndpointByVpc(t *testing.T) {
 }
 
 func Test_GetAdministratorPassword(t *testing.T) {
+	pemKey, err := os.ReadFile("./testdata/test.pem")
+	if err != nil {
+		t.Fatalf("Failed to read test.pem : %v", err)
+	}
+
 	// when password data not found
 	var instanceId = "i-1234567890"
 	var encodedPassword = "" // PassworData is empty
@@ -200,7 +206,7 @@ func Test_GetAdministratorPassword(t *testing.T) {
 		},
 		Error: nil,
 	}
-	var result, err = GetAdministratorPassword(mock, context.Background(), instanceId, "./testdata/test.pem")
+	result, err := GetAdministratorPassword(mock, context.Background(), instanceId, pemKey)
 	if err != nil {
 		t.Error("Failed to get PasswordData")
 	}
@@ -217,11 +223,26 @@ func Test_GetAdministratorPassword(t *testing.T) {
 		},
 		Error: nil,
 	}
-	result, err = GetAdministratorPassword(mock, context.Background(), instanceId, "./testdata/test.pem")
+	result, err = GetAdministratorPassword(mock, context.Background(), instanceId, pemKey)
 	if err != nil {
 		t.Error("Failed to get PasswordData")
 	}
 	if result != expedtedPassword {
 		t.Error("Dedode password is wrong")
+	}
+}
+
+func Test_GetAdministratorPassword_InvalidPem(t *testing.T) {
+	var instanceId = "i-1234567890"
+	var encodedPassword = "ilVJituy4wak95QClqnC/FcUbQWTZHXaCNR5yMvxL24TDeWaoSlnPxS5eIX07tEAZHmgqINGc1cD5tKMEHgO47+lt1p7vvB5mXYDdrwVAuSA5K8tg7BIA7umYlgVIocNTzUJHEmr10Lx/Vlb3g1AEE9Rl1fnk7FYCl6kBkwpejcCtqLZclt2wt62GkGR5KekHAsw3Fiy4x9uMUkgfjwH7FjFld+FzZUJ1RNrCC7H6dvnk1WIbgnQetwecAFq56heimDD7BKncsAu5R0gOMEGB88KLzjEPJi5c6T73e/W3jvD7us4evRUFIM7tcaQ8RBmBa7eDYmXFIEcmfGRm38Trg=="
+	var mock = &MockAPI{
+		GetPasswordDataOutput: &ec2.GetPasswordDataOutput{
+			PasswordData: &encodedPassword,
+		},
+	}
+	for _, invalid := range [][]byte{nil, []byte(""), []byte("not a pem file")} {
+		if _, err := GetAdministratorPassword(mock, context.Background(), instanceId, invalid); err == nil {
+			t.Errorf("Invalid PEM %q must return error", invalid)
+		}
 	}
 }

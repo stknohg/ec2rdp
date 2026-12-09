@@ -27,6 +27,38 @@ func Test_validatePemFile(t *testing.T) {
 	if err != nil {
 		t.Error(".pem file exists")
 	}
+	// Success when SSM parameter name is specified
+	err = validatePemFile("ssm:/ec2/keypair/key-0123456789abcdef0")
+	if err != nil {
+		t.Error("SSM parameter name is valid")
+	}
+	// Raise error when SSM parameter name is empty
+	err = validatePemFile("ssm:")
+	if err == nil {
+		t.Error("SSM parameter name must be specified")
+	}
+}
+
+func Test_parseSSMParameterName(t *testing.T) {
+	cases := []struct {
+		Value string
+		Name  string
+		IsSSM bool
+	}{
+		{"ssm:/ec2/keypair/key-0123456789abcdef0", "/ec2/keypair/key-0123456789abcdef0", true},
+		{"ssm:my-key", "my-key", true},
+		{"ssm:", "", true},
+		{"C:\\project\\example.pem", "", false},
+		{"./example.pem", "", false},
+		{"SSM:/key", "", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		name, ok := parseSSMParameterName(c.Value)
+		if name != c.Name || ok != c.IsSSM {
+			t.Errorf("parseSSMParameterName(%q) = (%q, %v), want (%q, %v)", c.Value, name, ok, c.Name, c.IsSSM)
+		}
+	}
 }
 
 func Test_validatePort(t *testing.T) {
