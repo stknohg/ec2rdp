@@ -209,3 +209,5 @@ PS C:\> ec2rdp ssm -i i-01234567890abcdef --port 3390 --user MyAdmin --password
 ## License
 
 * [MIT](./LICENSE)
+
+The license texts of bundled third-party software are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
