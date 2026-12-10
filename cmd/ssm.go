@@ -55,11 +55,16 @@ func init() {
 
 func invokeSSMCommand(cmd *cobra.Command, _ []string) error {
 	// get aws config
-	cfg := aws.GetConfig(cpProfileName, cpRegionName)
+	cfg := aws.GetConfig(cpProfileName, cpRegionName, newMFATokenProvider(ui.PromptVisible))
 	ec2api := ec2.NewAPI(cfg)
 	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
 	printHeader("ssm", cfg.Region, cpProfileName)
+
+	// load credentials first (no spinner, so an MFA prompt is visible)
+	if err := stepAWSCredentials(ctx, cfg); err != nil {
+		return err
+	}
 
 	// check if connector application installed
 	con := &connector.DefaultConnector{}

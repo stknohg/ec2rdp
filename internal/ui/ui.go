@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -249,6 +250,22 @@ func Prompt(label string) string {
 		io.WriteString(p.w, "\n")
 	}
 	return string(val)
+}
+
+// PromptVisible shows a prompt and reads a line from stdin with echo (for non-secret input such as MFA codes).
+// No spinner may be running while it is called.
+func PromptVisible(label string) string {
+	return promptVisible(std, os.Stdin, label)
+}
+
+func promptVisible(p *printer, r io.Reader, label string) string {
+	p.mu.Lock()
+	io.WriteString(p.w, "  "+p.paint(ansiCyan, p.g.ask)+" "+p.text(label)+" ")
+	p.mu.Unlock()
+
+	// the terminal echoes the typed characters and the Enter key
+	line, _ := bufio.NewReader(r).ReadString('\n')
+	return strings.TrimSpace(line)
 }
 
 // ---- steps ----

@@ -27,14 +27,24 @@ func isPortOpen(hostName string, port int) bool {
 }
 
 func getLocalRDPPort(localHost string, startPort int) (int, error) {
+	listener, port, err := listenLocalRDPPort(localHost, startPort)
+	if err != nil {
+		return 65535, err
+	}
+	listener.Close()
+	return port, nil
+}
+
+// listenLocalRDPPort listens on the first free local port at or above startPort and returns the open listener,
+// so the caller keeps the port without a find-then-close race.
+func listenLocalRDPPort(localHost string, startPort int) (net.Listener, int, error) {
 	for i := startPort; i <= 65535; i++ {
 		listener, err := net.Listen("tcp", net.JoinHostPort(localHost, strconv.Itoa(i)))
 		if err == nil {
-			defer listener.Close()
-			return i, nil
+			return listener, i, nil
 		}
 	}
-	return 65535, fmt.Errorf("failed to find local proxy port")
+	return nil, 0, fmt.Errorf("failed to find local proxy port")
 }
 
 // readPemKey reads the private key from SSM Parameter Store ("ssm:" prefix) or a file.

@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
@@ -22,6 +24,37 @@ func printHeader(mode string, region string, profile string) {
 		ui.Header("ec2rdp %v → %v", mode, cpInstanceId)
 	}
 	ui.Verbose("profile=%v region=%v", valueOrDefault(profile, "(default)"), valueOrDefault(region, "(default)"))
+}
+
+// newMFATokenProvider returns an MFA token provider for aws.GetConfig which asks the user with prompt.
+// It may be called again later (e.g. when the credentials expire during the session).
+func newMFATokenProvider(prompt func(label string) string) func() (string, error) {
+	return func() (string, error) {
+		code := strings.TrimSpace(prompt("MFA token code:"))
+		if code == "" {
+			return "", errors.New("MFA token code is required")
+		}
+		return code, nil
+	}
+}
+
+// stepAWSCredentials retrieves the AWS credentials eagerly, with no spinner running,
+// so that a prompt (e.g. MFA token code) is visible. The SDK caches the result.
+func stepAWSCredentials(ctx context.Context, cfg aws.Config) error {
+	const title = "AWS credentials loaded"
+	if cfg.Credentials == nil {
+		return ui.StepFail(title, errors.New("no AWS credentials provider is configured"))
+	}
+	creds, err := cfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		return ui.StepFail(title, err)
+	}
+	ui.StepDone(title, "")
+	ui.Verbose("credential source: %v", creds.Source)
+	if creds.CanExpire {
+		ui.Verbose("credentials expire at %v", creds.Expires.Local().Format(time.RFC3339))
+	}
+	return nil
 }
 
 func valueOrDefault(value string, def string) string {
