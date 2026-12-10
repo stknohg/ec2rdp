@@ -3,6 +3,7 @@
 package connector
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"time"
@@ -38,15 +39,43 @@ func (f *DefaultConnector) PreConnect() error {
 	return cred.Write()
 }
 
+const (
+	// maximum time to wait for mstsc.exe to open its TCP connection.
+	tcpWaitTimeout = 10 * time.Second
+	// polling interval for the TCP connection check.
+	tcpPollInterval = 100 * time.Millisecond
+	// extra grace period after the connection is detected.
+	credentialGracePeriod = 500 * time.Millisecond
+)
+
 func (f *DefaultConnector) Connect() error {
 	// invoke mstsc
 	cmd := exec.Command("mstsc", fmt.Sprintf("/v:%v:%v", f.HostName, f.Port), "/f")
 	if f.WaitFor {
-		cmd.Run()
-	} else {
-		cmd.Start()
-		// wait minimum time for RDP client to use credential.
-		time.Sleep(2 * time.Second)
+		// mstsc exit codes are not meaningful, only report failure to start.
+		if err := cmd.Run(); err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) {
+				return fmt.Errorf("failed to run mstsc.exe: %w", err)
+			}
+		}
+		return nil
+	}
+
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("failed to start mstsc.exe: %w", err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	// mstsc reads the TERMSRV/<host> credential before it opens its TCP connection,
+	// so the credential must not be deleted (by PostConnect) before that.
+	// An ESTABLISHED TCP connection owned by the mstsc process is the signal.
+	// On timeout or early exit we just proceed (mstsc may prompt for credentials).
+	if waitForEstablishedTCP(uint32(cmd.Process.Pid), exited, tcpWaitTimeout, tcpPollInterval) {
+		time.Sleep(credentialGracePeriod)
 	}
 	return nil
 }
