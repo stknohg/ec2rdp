@@ -8,8 +8,6 @@ This tool assists you to easily connet to your EC2 instances with Remote Desktop
 
 * Windows, (Experimental) macOS
 * [Parallels Client](https://www.parallels.com/products/ras/capabilities/rdp-client/) 19+ is needed on macOS
-* (Optional) [AWS CLI](https://aws.amazon.com/cli/) 2.12.0+
-    * Required when using `ec2rdp eice` command
 * (Optional) [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
     * Required when using `ec2rdp ssm` command
 
@@ -87,6 +85,8 @@ PS C:\> ec2rdp ssm -i i-01234567890abcdef -p C:\project\example.pem
 ### ec2rdp eice
 
 Connect to EC2 instance with Remote Desktop Client via EC2 Instance Connect Endpoint.
+
+The tunnel is built into ec2rdp, so AWS CLI is not required.
 
 ```powershell
 ec2rdp eice -i 'EC2 instance ID' -p 'Path to private key file (.pem)'

@@ -2,13 +2,11 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
-	"strings"
+	"net"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/hashicorp/go-version"
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
@@ -63,18 +61,20 @@ func init() {
 
 func invokeEICECommand(cmd *cobra.Command, _ []string) error {
 	// get aws config
-	cfg := aws.GetConfig(cpProfileName, cpRegionName)
+	cfg := aws.GetConfig(cpProfileName, cpRegionName, newMFATokenProvider(ui.PromptVisible))
 	ec2api := ec2.NewAPI(cfg)
 	ssmapi := ssm.NewAPI(cfg)
 	ctx := context.Background()
 	printHeader("eice", cfg.Region, cpProfileName)
 
+	// load credentials first (no spinner, so an MFA prompt is visible)
+	if err := stepAWSCredentials(ctx, cfg); err != nil {
+		return err
+	}
+
 	// check if connector application installed
 	con := &connector.DefaultConnector{}
 	if err := stepClientInstalled(con); err != nil {
-		return err
-	}
-	if err := stepAWSCLI(); err != nil {
 		return err
 	}
 
@@ -115,24 +115,38 @@ func invokeEICECommand(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
-	// get hostname and local port
+	// get hostname and local port (the listener is kept open and handed to the tunnel)
 	var localHostName = "localhost"
-	localPort, err := selectLocalPort(localHostName, 33389)
+	listener, localPort, err := listenLocalPort(localHostName, 33389)
 	if err != nil {
 		return err
 	}
 
-	// Open WebSocket tunnel with AWS CLI
-	s = ui.Progress("Opening WebSocket tunnel…", "WebSocket tunnel ready")
-	wspid, err := ec2instanceconnect.OpenTunnel(cfg, ctx, fetchResult.EndpointId, fetchResult.DnsName, metadata.PrivateIpAddress, localPort, cpPort)
+	// Open EICE tunnel (native implementation, credentials never leave this process)
+	params := ec2instanceconnect.TunnelParams{
+		EndpointId:        fetchResult.EndpointId,
+		EndpointDnsName:   fetchResult.DnsName,
+		PrivateIpAddress:  metadata.PrivateIpAddress,
+		RemotePort:        cpPort,
+		MaxTunnelDuration: ec2instanceconnect.DefaultMaxTunnelDuration,
+	}
+	ui.Verbose("tunnel endpoint=%v dns=%v target=%v:%v local port=%v max duration=%v",
+		params.EndpointId, params.EndpointDnsName, params.PrivateIpAddress, params.RemotePort, localPort, params.MaxTunnelDuration)
+	s = ui.Progress("Opening EICE tunnel…", "EICE tunnel ready")
+	// preflight: surface auth/permission/endpoint errors before launching the RDP client
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 60*time.Second)
+	err = ec2instanceconnect.Check(checkCtx, cfg, params)
+	cancelCheck()
 	if err != nil {
+		listener.Close()
 		return s.Fail(err)
 	}
-	ui.Verbose("WebSocket tunnel pid=%v", wspid)
-	if err := waitForPort(localHostName, localPort); err != nil {
-		err = s.Fail(err)
-		stepCloseTunnel(wspid)
-		return err
+	tunnel, err := ec2instanceconnect.Open(ctx, cfg, params, listener, ec2instanceconnect.OnError(func(err error) {
+		ui.Warn(fmt.Sprintf("EICE tunnel: %v", err))
+	}))
+	if err != nil {
+		listener.Close()
+		return s.Fail(err)
 	}
 	s.Done(fmt.Sprintf("%v:%v → %v", localHostName, localPort, cpPort))
 
@@ -144,48 +158,26 @@ func invokeEICECommand(cmd *cobra.Command, _ []string) error {
 	con.WaitFor = true // always true
 	ui.Verbose("RDP target %v:%v (user=%v)", con.HostName, con.Port, con.UserName)
 	return runConnection(con, true, "Connected. Close the Remote Desktop window to end the session.", func() {
-		stepCloseTunnel(wspid)
+		stepCloseTunnel(tunnel)
 	})
 }
 
-// stepCloseTunnel closes the WebSocket tunnel. A failure is displayed but not returned.
-func stepCloseTunnel(wspid int) {
-	s := ui.Progress("Closing WebSocket tunnel…", "WebSocket tunnel closed")
-	if err := ec2instanceconnect.CloseTunnel(wspid); err != nil {
+// listenLocalPort listens on a free local port.
+func listenLocalPort(hostName string, startPort int) (net.Listener, int, error) {
+	listener, port, err := listenLocalRDPPort(hostName, startPort)
+	if err != nil {
+		return nil, 0, ui.StepFail("Local port selected", err)
+	}
+	ui.Verbose("local port %v selected (searched from %v)", port, startPort)
+	return listener, port, nil
+}
+
+// stepCloseTunnel closes the EICE tunnel. A failure is displayed but not returned.
+func stepCloseTunnel(tunnel *ec2instanceconnect.Tunnel) {
+	s := ui.Progress("Closing EICE tunnel…", "EICE tunnel closed")
+	if err := tunnel.Close(); err != nil {
 		s.Fail(err)
 		return
 	}
 	s.Done("")
-}
-
-// stepAWSCLI checks the AWS CLI is installed.
-func stepAWSCLI() error {
-	const title = "AWS CLI found"
-	v, err := isAWSCLIInstalled()
-	if err != nil {
-		return ui.StepFail(title, err)
-	}
-	ui.StepDone(title, "v"+v)
-	return nil
-}
-
-func isAWSCLIInstalled() (string, error) {
-	_, err := exec.LookPath("aws")
-	if err != nil {
-		return "", errors.New("AWS CLI is not found")
-	}
-	output, err := exec.Command("aws", "--version").Output()
-	if err != nil {
-		return "", errors.New("failed to get AWS CLI version")
-	}
-	cliVersion, err := version.NewVersion(strings.Split(strings.Split(string(output), " ")[0], "/")[1])
-	if err != nil {
-		return "", errors.New("failed to get AWS CLI version")
-	}
-	constraint, _ := version.NewConstraint(">=2.12.0")
-	result := constraint.Check(cliVersion)
-	if !result {
-		return "", fmt.Errorf("AWS CLI 2.12.0 later is required (current version=%s)", cliVersion)
-	}
-	return cliVersion.String(), nil
 }

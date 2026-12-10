@@ -10,7 +10,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 )
 
-func GetConfig(profileName string, regionName string) aws.Config {
+// GetConfig loads the AWS configuration.
+// mfaTokenProvider supplies the MFA token code when the profile assumes a role with mfa_serial.
+// When it is nil, the code is read from stdin (stscreds.StdinTokenProvider).
+func GetConfig(profileName string, regionName string, mfaTokenProvider func() (string, error)) aws.Config {
 	// ref : https://aws.github.io/aws-sdk-go-v2/docs/configuring-sdk/
 	//       https://zenn.dev/kz23szk/articles/f3e8fc167fdeeb
 	var optFunctions = make([]func(*config.LoadOptions) error, 0)
@@ -26,10 +29,11 @@ func GetConfig(profileName string, regionName string) aws.Config {
 	if profileName != "" {
 		optFunctions = append(optFunctions, config.WithSharedConfigProfile(profileName))
 	}
+	if mfaTokenProvider == nil {
+		mfaTokenProvider = stscreds.StdinTokenProvider
+	}
 	optFunctions = append(optFunctions, config.WithAssumeRoleCredentialOptions(func(options *stscreds.AssumeRoleOptions) {
-		options.TokenProvider = func() (string, error) {
-			return stscreds.StdinTokenProvider()
-		}
+		options.TokenProvider = mfaTokenProvider
 	}))
 
 	cfg, err := config.LoadDefaultConfig(context.Background(), optFunctions...)

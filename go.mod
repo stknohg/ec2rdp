@@ -9,8 +9,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.84.3
 	github.com/aws/smithy-go v1.28.11
+	github.com/coder/websocket v1.8.16
 	github.com/danieljoos/wincred v1.2.3
-	github.com/hashicorp/go-version v1.9.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0

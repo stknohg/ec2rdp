@@ -144,3 +144,17 @@ func TestNoColor(t *testing.T) {
 		t.Error("NO_COLOR=1 must disable color")
 	}
 }
+
+func TestPromptVisible(t *testing.T) {
+	buf := newTest(t)
+	got := promptVisible(std, strings.NewReader(" 123456\r\n"), "MFA token code:")
+	if got != "123456" {
+		t.Errorf("got %q", got)
+	}
+	if want := "  ? MFA token code: "; buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
+	}
+	if promptVisible(std, strings.NewReader(""), "x") != "" {
+		t.Error("EOF must return empty")
+	}
+}
