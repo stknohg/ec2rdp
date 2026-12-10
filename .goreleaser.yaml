@@ -32,6 +32,11 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # bundle license files (specifying files replaces the default LICENSE*, README*, CHANGELOG*)
+    files:
+      - LICENSE*
+      - README*
+      - THIRD_PARTY_NOTICES.md
 checksum:
   name_template: "checksums.txt"
 snapshot:
