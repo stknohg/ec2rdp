@@ -12,7 +12,6 @@ import (
 )
 
 var keychainScheme = scheme{
-	experimental: true,
 	validate: func(ref string) error {
 		if ref == "" {
 			return errors.New("keychain: service name is empty")
