@@ -8,7 +8,7 @@ import (
 
 func Test_Schemes(t *testing.T) {
 	got := strings.Join(Schemes(), ",")
-	if got != "keychain,ssm,wincred" {
+	if got != "keychain,op,ssm,wincred" {
 		t.Errorf("Schemes() = %v", got)
 	}
 }
@@ -23,7 +23,7 @@ func Test_Parse(t *testing.T) {
 		{"ssm:/ec2rdp/admin", "ssm", "/ec2rdp/admin", ""},
 		{"ssm:my-param", "ssm", "my-param", ""},
 		{"ssm:", "", "", "empty"},
-		{"foo:bar", "", "", `unknown credential scheme "foo" (supported: keychain, ssm, wincred)`},
+		{"foo:bar", "", "", `unknown credential scheme "foo" (supported: keychain, op, ssm, wincred)`},
 		{"SSM:/a", "", "", "unknown credential scheme"},
 		{"nocolon", "", "", "expected <scheme>:<reference>"},
 		{"", "", "", "expected <scheme>:<reference>"},
