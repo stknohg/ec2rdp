@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/aws/ec2"
 	"github.com/stknohg/ec2rdp/internal/aws/ssm"
+	"github.com/stknohg/ec2rdp/internal/onepassword"
 	"github.com/stknohg/ec2rdp/internal/ui"
 )
 
@@ -47,7 +48,7 @@ func listenLocalRDPPort(localHost string, startPort int) (net.Listener, int, err
 	return nil, 0, fmt.Errorf("failed to find local proxy port")
 }
 
-// readPemKey reads the private key from SSM Parameter Store ("ssm:" prefix) or a file.
+// readPemKey reads the private key from SSM Parameter Store ("ssm:" prefix), 1Password (secret reference "op://...") or a file.
 func readPemKey(ssmapi ssm.SSMAPI, ctx context.Context, pemFile string) ([]byte, error) {
 	if name, ok := parseSSMParameterName(pemFile); ok {
 		value, err := ssm.GetSecureStringValue(ssmapi, ctx, name)
@@ -55,6 +56,9 @@ func readPemKey(ssmapi ssm.SSMAPI, ctx context.Context, pemFile string) ([]byte,
 			return nil, err
 		}
 		return []byte(value), nil
+	}
+	if ref, ok := parseOnePasswordReference(pemFile); ok {
+		return onepassword.Read(ctx, ref)
 	}
 	return os.ReadFile(pemFile)
 }

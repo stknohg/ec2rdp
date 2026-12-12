@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/stknohg/ec2rdp/internal/credential"
@@ -62,6 +63,34 @@ func parseSSMParameterName(value string) (string, bool) {
 	return name, ok
 }
 
+// parseOnePasswordReference returns the 1Password secret reference and whether the value is one ("op://" prefix).
+// The secret reference is used as is because it is the form 1Password itself uses.
+func parseOnePasswordReference(value string) (string, bool) {
+	if !strings.HasPrefix(value, "op://") {
+		return "", false
+	}
+	return value, true
+}
+
+// validateOnePasswordReference checks that ref is op://<vault>/<item>/<field>.
+func validateOnePasswordReference(ref string) error {
+	errInvalid := errors.New("1Password secret reference must be op://<vault>/<item>/<field>")
+	path, ok := strings.CutPrefix(ref, "op://")
+	if !ok {
+		return errInvalid
+	}
+	segments := strings.Split(path, "/")
+	if len(segments) < 3 {
+		return errInvalid
+	}
+	for _, s := range segments {
+		if s == "" {
+			return errInvalid
+		}
+	}
+	return nil
+}
+
 // credentialFlagUsage is the help text of the --credential flag.
 const credentialFlagUsage = "Get username and password from a vault: ssm:<parameter-name> or wincred:<target> (Windows only), or keychain:<service> (macOS only)"
 
@@ -117,6 +146,9 @@ func validatePemFile(filePath string) error {
 			return errors.New("SSM parameter name is empty")
 		}
 		return nil
+	}
+	if ref, ok := parseOnePasswordReference(filePath); ok {
+		return validateOnePasswordReference(ref)
 	}
 	_, err := os.Stat(filePath)
 	if err != nil {

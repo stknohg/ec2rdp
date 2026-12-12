@@ -39,6 +39,30 @@ func Test_validatePemFile(t *testing.T) {
 	if err == nil {
 		t.Error("SSM parameter name must be specified")
 	}
+	// 1Password secret reference
+	for _, ref := range []string{"op://v/i/f", "op://v/i/private key", "op://v/i/s/f"} {
+		if err := validatePemFile(ref); err != nil {
+			t.Errorf("validatePemFile(%q) must succeed: %v", ref, err)
+		}
+	}
+	for _, ref := range []string{"op://", "op://v/i", "op:///v/i/f", "op://v//f"} {
+		if err := validatePemFile(ref); err == nil {
+			t.Errorf("validatePemFile(%q) must fail", ref)
+		}
+	}
+}
+
+func Test_parseOnePasswordReference(t *testing.T) {
+	if ref, ok := parseOnePasswordReference("op://v/i/private key"); !ok || ref != "op://v/i/private key" {
+		t.Errorf("got (%q, %v)", ref, ok)
+	}
+	// no scheme is required for a local file, so "op:" without "//" is a file path
+	if _, ok := parseOnePasswordReference("op:v/i/f"); ok {
+		t.Error(`"op:v/i/f" must not be an op reference`)
+	}
+	if _, ok := parseOnePasswordReference(`C:\dir\op.pem`); ok {
+		t.Error("a file path must not be an op reference")
+	}
 }
 
 func Test_parseSSMParameterName(t *testing.T) {

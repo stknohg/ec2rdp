@@ -119,6 +119,20 @@ For example, the private key of an EC2 key pair created with AWS CloudFormation 
 PS C:\> ec2rdp ssm -i i-01234567890abcdef -p ssm:/ec2/keypair/key-0123456789abcdef0
 ```
 
+### Reading the private key from 1Password
+
+If the `--pemfile`(`-p`) value starts with `op://`, ec2rdp reads the private key from 1Password through the [1Password CLI](https://developer.1password.com/docs/cli/) (`op`).  
+The value is a [secret reference](https://developer.1password.com/docs/cli/secret-references/) `op://<vault>/<item>/<field>` (you can copy it from the 1Password app). ec2rdp runs `op read` and receives the key from its stdout, so the private key is never written to the disk or put on a command line.
+
+* Requires the 1Password CLI (`op`) in your `PATH`, with the [1Password desktop app integration](https://developer.1password.com/docs/cli/app-integration/) enabled.
+* Store the private key as an SSH Key item and use `op://<vault>/<item>/private key`. A key of an SSH Key item is PKCS#8 (`BEGIN PRIVATE KEY`), which ec2rdp accepts. Only RSA keys are supported (EC2 Windows password decryption requires an RSA key pair).
+* Other item forms (e.g. a Document item or a file attachment) are not covered here.
+
+```powershell
+# op may show a Touch ID / Windows Hello / password prompt of the 1Password app
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -p "op://Private/my-ec2-key/private key"
+```
+
 ### Getting the username and password from a vault
 
 The `--credential`(`-c`) flag gets **both** the username and the password from a vault instead of decrypting the EC2 password data. The value is `<scheme>:<reference>`.  
