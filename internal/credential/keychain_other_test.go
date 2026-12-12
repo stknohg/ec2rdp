@@ -16,7 +16,7 @@ func Test_keychain_unsupported(t *testing.T) {
 	if _, err := keychainScheme.new("x", Deps{}).Get(context.Background()); err == nil {
 		t.Error("Get must fail on non-macOS")
 	}
-	if !IsExperimental("keychain:x") {
-		t.Error("keychain must be experimental")
+	if IsExperimental("keychain:x") {
+		t.Error("keychain must not be experimental")
 	}
 }

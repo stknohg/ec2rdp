@@ -10,8 +10,7 @@ import (
 var errKeychainUnsupported = errors.New("keychain: is only supported on macOS")
 
 var keychainScheme = scheme{
-	experimental: true,
-	validate:     func(ref string) error { return errKeychainUnsupported },
+	validate: func(ref string) error { return errKeychainUnsupported },
 	new: func(ref string, deps Deps) Provider {
 		return keychainUnsupportedProvider{}
 	},

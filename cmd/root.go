@@ -62,7 +62,7 @@ func parseSSMParameterName(value string) (string, bool) {
 }
 
 // credentialFlagUsage is the help text of the --credential flag.
-const credentialFlagUsage = "Get username and password from a vault: ssm:<parameter-name> or wincred:<target> (Windows only), or keychain:<service> (macOS only, experimental)"
+const credentialFlagUsage = "Get username and password from a vault: ssm:<parameter-name> or wincred:<target> (Windows only), or keychain:<service> (macOS only)"
 
 // defaultUserName is the default value of the --user flag.
 const defaultUserName = "Administrator"
