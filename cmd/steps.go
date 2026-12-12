@@ -95,7 +95,7 @@ func stepCredential(cmd *cobra.Command, ec2api ec2.EC2API, ssmapi ssm.SSMAPI, ct
 			ui.Warn(name + ": is an experimental feature")
 		}
 		s := ui.Progress("Retrieving credential…", "Credential retrieved")
-		provider, err := credential.New(cpCredential, credential.Deps{SSM: func() ssm.SSMAPI { return ssmapi }})
+		provider, err := credential.New(cpCredential, credential.Deps{SSM: func() ssm.SSMAPI { return ssmapi }, Verbose: ui.Verbose})
 		if err != nil {
 			return "", "", s.Fail(err)
 		}

@@ -18,7 +18,7 @@ var onePasswordScheme = scheme{
 	},
 	new: func(ref string, deps Deps) Provider {
 		vault, item, _ := splitOnePasswordItem(ref)
-		return &onePasswordProvider{vault: vault, item: item, read: onepassword.Read}
+		return &onePasswordProvider{vault: vault, item: item, read: onepassword.Read, verbose: deps.verbose}
 	},
 }
 
@@ -39,6 +39,8 @@ type onePasswordProvider struct {
 	vault string
 	item  string
 	read  func(ctx context.Context, ref string) ([]byte, error)
+	// verbose prints why the username is not used (only with --verbose).
+	verbose func(format string, args ...any)
 }
 
 func (p *onePasswordProvider) Get(ctx context.Context) (*Credential, error) {
@@ -50,7 +52,11 @@ func (p *onePasswordProvider) Get(ctx context.Context) (*Credential, error) {
 	}
 	// username is optional: the caller falls back to --user/Administrator.
 	userName := ""
-	if v, err := p.read(ctx, base+"username"); err == nil {
+	if v, err := p.read(ctx, base+"username"); err != nil {
+		p.verbose("op: username is not used (falls back to --user/Administrator): %v", err)
+	} else if len(v) == 0 {
+		p.verbose("op: username of op://%v/%v is empty (falls back to --user/Administrator)", p.vault, p.item)
+	} else {
 		userName = string(v)
 	}
 	return &Credential{UserName: userName, Password: string(password)}, nil
