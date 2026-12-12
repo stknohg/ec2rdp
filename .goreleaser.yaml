@@ -52,6 +52,13 @@ homebrew_casks:
   - description: "Remote Desktop Utility for Amazon EC2."
     homepage: "https://github.com/stknohg/ec2rdp"
     license: "MIT"
+    # the binary is not signed nor notarized, so remove the quarantine attribute after install
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/ec2rdp"]
+          end
     repository:
       owner: stknohg
       name: homebrew-tap
