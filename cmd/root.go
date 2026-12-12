@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -119,7 +120,7 @@ func validatePemFile(filePath string) error {
 	}
 	_, err := os.Stat(filePath)
 	if err != nil {
-		return errors.New(".pem file does not exist")
+		return fmt.Errorf(".pem file %v does not exist", filePath)
 	}
 	return nil
 }
