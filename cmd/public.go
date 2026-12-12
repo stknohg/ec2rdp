@@ -37,7 +37,7 @@ var publicCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(publicCmd)
 	publicCmd.Flags().StringVarP(&cpInstanceId, "instance", "i", "", "EC2 instance ID")
-	publicCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, or SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx)`)
+	publicCmd.Flags().StringVarP(&cpPemFile, "pemfile", "p", "", `.pem file path, SSM parameter name with "ssm:" prefix (e.g. ssm:/ec2/keypair/key-xxx), or 1Password secret reference (e.g. op://vault/item/private key)`)
 	publicCmd.Flags().IntVar(&cpPort, "port", 3389, "RDP port no")
 	publicCmd.Flags().StringVar(&cpUserName, "user", defaultUserName, "RDP username")
 	publicCmd.Flags().BoolVarP(&cpUserPassword, "password", "P", false, "RDP password")

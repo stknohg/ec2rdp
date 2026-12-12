@@ -180,13 +180,51 @@ func decodePassword(passwordData string, pemKey []byte) (string, error) {
 	return string(binPassword), nil
 }
 
+// errNotRSAKey is returned for a private key which is not RSA.
+var errNotRSAKey = errors.New("private key is not an RSA key (EC2 Windows password decryption requires RSA)")
+
+// parsePrivateKeyBlock parses the RSA private key by the PEM block type.
+//   - "RSA PRIVATE KEY" : PKCS#1 (e.g. a key pair created by EC2)
+//   - "PRIVATE KEY"     : PKCS#8 (e.g. an SSH Key item of 1Password, OpenSSL 3.x default)
+func parsePrivateKeyBlock(block *pem.Block) (*rsa.PrivateKey, error) {
+	switch block.Type {
+	case "RSA PRIVATE KEY":
+		if _, encrypted := block.Headers["DEK-Info"]; encrypted {
+			return nil, errors.New("encrypted private key is not supported")
+		}
+		key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse PKCS#1 private key: %w", err)
+		}
+		return key, nil
+	case "PRIVATE KEY":
+		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse PKCS#8 private key: %w", err)
+		}
+		key, ok := parsed.(*rsa.PrivateKey)
+		if !ok {
+			return nil, errNotRSAKey
+		}
+		return key, nil
+	case "ENCRYPTED PRIVATE KEY":
+		return nil, errors.New("encrypted private key is not supported")
+	case "EC PRIVATE KEY", "DSA PRIVATE KEY":
+		return nil, errNotRSAKey
+	case "OPENSSH PRIVATE KEY":
+		return nil, errors.New(`OpenSSH format private key is not supported (use PKCS#1 "RSA PRIVATE KEY" or PKCS#8 "PRIVATE KEY")`)
+	default:
+		return nil, fmt.Errorf(`unsupported PEM type %q (PKCS#1 "RSA PRIVATE KEY" or PKCS#8 "PRIVATE KEY" is expected)`, block.Type)
+	}
+}
+
 func getPemKey(pemKey []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(pemKey)
 	if block == nil {
 		return &rsa.PrivateKey{}, errors.New("failed to decode private key: no valid PEM data found")
 	}
 
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	key, err := parsePrivateKeyBlock(block)
 	if err != nil {
 		return &rsa.PrivateKey{}, err
 	}

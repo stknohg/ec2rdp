@@ -2,7 +2,14 @@ package ec2
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -229,6 +236,64 @@ func Test_GetAdministratorPassword(t *testing.T) {
 	}
 	if result != expedtedPassword {
 		t.Error("Dedode password is wrong")
+	}
+}
+
+func Test_getPemKey_Formats(t *testing.T) {
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8RSA, err := x509.MarshalPKCS8PrivateKey(rsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8EC, err := x509.MarshalPKCS8PrivateKey(ecKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec1EC, err := x509.MarshalECPrivateKey(ecKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs1RSA := x509.MarshalPKCS1PrivateKey(rsaKey)
+
+	tests := []struct {
+		name    string
+		block   *pem.Block
+		wantErr string // empty: success
+	}{
+		{"PKCS#1 RSA", &pem.Block{Type: "RSA PRIVATE KEY", Bytes: pkcs1RSA}, ""},
+		{"PKCS#8 RSA", &pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8RSA}, ""},
+		{"PKCS#8 EC", &pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8EC}, "not an RSA key"},
+		{"SEC1 EC", &pem.Block{Type: "EC PRIVATE KEY", Bytes: sec1EC}, "not an RSA key"},
+		{"PKCS#8 bytes labeled PKCS#1", &pem.Block{Type: "RSA PRIVATE KEY", Bytes: pkcs8RSA}, "failed to parse PKCS#1"},
+		{"PKCS#1 bytes labeled PKCS#8", &pem.Block{Type: "PRIVATE KEY", Bytes: pkcs1RSA}, "failed to parse PKCS#8"},
+		{"encrypted PKCS#1", &pem.Block{Type: "RSA PRIVATE KEY", Headers: map[string]string{"Proc-Type": "4,ENCRYPTED", "DEK-Info": "AES-128-CBC,00"}, Bytes: pkcs1RSA}, "encrypted"},
+		{"encrypted PKCS#8", &pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{0}}, "encrypted"},
+		{"OpenSSH", &pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: []byte{0}}, "OpenSSH"},
+		{"public key", &pem.Block{Type: "PUBLIC KEY", Bytes: []byte{0}}, "unsupported PEM type"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := getPemKey(pem.EncodeToMemory(tt.block))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("must be accepted: %v", err)
+				}
+				if !got.Equal(rsaKey) {
+					t.Error("parsed key differs")
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("error = %v, want containing %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 
