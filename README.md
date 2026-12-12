@@ -143,6 +143,7 @@ The `--credential`(`-c`) flag gets **both** the username and the password from a
 | `ssm:` | SSM parameter name | SSM Parameter Store parameter (must be a SecureString) |
 | `wincred:` | target name | Windows Credential Manager generic credential (Windows only) |
 | `keychain:` | service name | macOS Keychain generic password (macOS only) |
+| `op://` | `<vault>/<item>` | 1Password Login item (`password` and `username` fields) |
 
 ```powershell
 # SSM Parameter Store
@@ -153,6 +154,9 @@ PS C:\> ec2rdp ssm -i i-01234567890abcdef -c wincred:my-ec2-admin
 
 # macOS Keychain (macOS only)
 $ ec2rdp ssm -i i-01234567890abcdef -c keychain:my-ec2-admin
+
+# 1Password Login item
+PS C:\> ec2rdp ssm -i i-01234567890abcdef -c "op://Private/my-ec2-admin"
 ```
 
 **SSM Parameter Store**
@@ -188,6 +192,11 @@ $ security add-generic-password -s my-ec2-admin -a Administrator -w
 You can also create the item with the Keychain Access app (Name = service, Account = account).  
 macOS may show a dialog asking whether to allow `security` to access the item. Choose Allow (or Always Allow) to continue.  
 Known limitation: `security -w` may print the password as a hex string when it contains non-ASCII or non-printable characters, and ec2rdp does not decode it. Use ASCII passwords with this feature.
+
+**1Password**
+
+The value is `op://<vault>/<item>` (the item, not a field). ec2rdp reads `op://<vault>/<item>/password` and `op://<vault>/<item>/username` of a Login item through the 1Password CLI (`op`). `password` is required. `username` is optional: if it is missing or empty, the username falls back to `--user`/`Administrator`.  
+Requires the 1Password CLI with the desktop app integration, see [Reading the private key from 1Password](#reading-the-private-key-from-1password). The values are received from the stdout of `op`, so they are never written to the disk or put on a command line. op may show a Touch ID / Windows Hello / password prompt of the 1Password app.
 
 **Username precedence**
 

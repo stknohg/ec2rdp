@@ -42,6 +42,7 @@ type scheme struct {
 // schemes is the registry of supported vaults.
 var schemes = map[string]scheme{
 	"keychain": keychainScheme,
+	"op":       onePasswordScheme,
 	"ssm":      ssmScheme,
 	"wincred":  wincredScheme,
 }
