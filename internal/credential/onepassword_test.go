@@ -3,6 +3,7 @@ package credential
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,10 @@ func Test_onePasswordProvider_Get_noUsername(t *testing.T) {
 			}
 			return nil, errors.New("no such field")
 		})
+		var messages []string
+		p.verbose = func(format string, args ...any) {
+			messages = append(messages, fmt.Sprintf(format, args...))
+		}
 		cred, err := p.Get(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -90,6 +95,27 @@ func Test_onePasswordProvider_Get_noUsername(t *testing.T) {
 		if cred.UserName != "" || cred.Password != "s3cret" {
 			t.Errorf("unexpected credential: %+v", cred)
 		}
+		// the reason is shown with --verbose, without the password
+		want := "no such field"
+		if empty {
+			want = "op://My Vault/My Item is empty"
+		}
+		if len(messages) != 1 || !strings.Contains(messages[0], want) || strings.Contains(messages[0], "s3cret") {
+			t.Errorf("verbose messages = %q, want one containing %q", messages, want)
+		}
+	}
+}
+
+func Test_onePasswordProvider_Get_nilVerbose(t *testing.T) {
+	// Deps without Verbose must not panic when the username is missing
+	p := newTestOnePasswordProvider(t, func(ctx context.Context, ref string) ([]byte, error) {
+		if strings.HasSuffix(ref, "/password") {
+			return []byte("s3cret"), nil
+		}
+		return nil, errors.New("no such field")
+	})
+	if _, err := p.Get(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 

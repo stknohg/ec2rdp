@@ -28,6 +28,15 @@ type Provider interface {
 // Deps holds lazily created dependencies of the providers.
 type Deps struct {
 	SSM func() ssm.SSMAPI
+	// Verbose prints a message shown only with --verbose (may be nil). It must never be given a secret.
+	Verbose func(format string, args ...any)
+}
+
+// verbose calls Deps.Verbose if it is set.
+func (d Deps) verbose(format string, args ...any) {
+	if d.Verbose != nil {
+		d.Verbose(format, args...)
+	}
 }
 
 type scheme struct {
