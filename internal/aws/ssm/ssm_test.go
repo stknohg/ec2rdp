@@ -138,4 +138,11 @@ func Test_GetSecureStringValue(t *testing.T) {
 	if err == nil {
 		t.Error("API error must be returned")
 	}
+
+	// when parameter is not found
+	mock = &MockAPI{Error: &types.ParameterNotFound{}}
+	_, err = GetSecureStringValue(mock, context.TODO(), name)
+	if err == nil || !strings.Contains(err.Error(), "SSM parameter "+name+" not found") {
+		t.Errorf("ParameterNotFound must be reported clearly: %v", err)
+	}
 }

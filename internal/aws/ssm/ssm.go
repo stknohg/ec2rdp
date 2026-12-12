@@ -3,6 +3,7 @@ package ssm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -132,6 +133,10 @@ func GetSecureStringValue(api SSMAPI, ctx context.Context, name string) (string,
 	}
 	result, err := api.GetParameter(ctx, input)
 	if err != nil {
+		var notFound *types.ParameterNotFound
+		if errors.As(err, &notFound) {
+			return "", fmt.Errorf("SSM parameter %v not found (check the parameter name and the region)", name)
+		}
 		return "", err
 	}
 	if result == nil || result.Parameter == nil || result.Parameter.Value == nil {
